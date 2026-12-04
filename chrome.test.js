@@ -257,3 +257,33 @@ test('chrome: every page with #lang-toggle ships the canonical synchronous paint
   }
   assert.deepEqual(offenders, [], '\n  ' + offenders.join('\n  '));
 });
+
+// Connect is reachable from the HOME burger only. Every other page's menu,
+// whether written in its HTML or built by its JS (flagQuiz/menu.js,
+// mountNicknameMenuItem, ...), must stay exactly as it was: no Connect link.
+test('chrome: only the home burger links to Connect', () => {
+  /** @type {string[]} */
+  const offenders = [];
+  const linksToConnect = /\bhref=["'`](?:\.\.\/)*\/?connect\/(?:index\.html)?["'`]|["'`](?:\.\.\/)+connect\/["'`]/;
+  for (const file of findHtmlFiles(HERE)) {
+    const rel = relative(HERE, file).split(sep).join('/');
+    if (rel === 'index.html') continue;
+    if (linksToConnect.test(readFileSync(file, 'utf-8'))) offenders.push(rel);
+  }
+  /** @param {string} dir @returns {string[]} */
+  const jsFiles = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    if (e.name.startsWith('.') || e.name === 'node_modules') return [];
+    const full = join(dir, e.name);
+    if (e.isDirectory()) return jsFiles(full);
+    return /\.m?js$/.test(e.name) && !/\.test\.m?js$/.test(e.name) ? [full] : [];
+  });
+  let scanned = 0;
+  for (const file of jsFiles(HERE)) {
+    scanned++;
+    if (linksToConnect.test(readFileSync(file, 'utf-8'))) offenders.push(relative(HERE, file).split(sep).join('/'));
+  }
+  assert.ok(scanned > 100, `expected to scan the site's scripts, scanned ${scanned}`);
+  assert.deepEqual(offenders, []);
+  // The pattern itself must catch the home page's link, or this test proves nothing.
+  assert.ok(linksToConnect.test(readFileSync(join(HERE, 'index.html'), 'utf-8')), 'pattern must match the home burger link');
+});

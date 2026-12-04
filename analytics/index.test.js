@@ -117,3 +117,19 @@ test('shouldSendTelemetry: a missing or malformed location is refused, never thr
 test('shouldSendTelemetry: a LAN-IP dev host still counts as production (known gap)', () => {
   assert.equal(shouldSendTelemetry({ protocol: 'http:', host: '192.168.0.5:4280' }), true);
 });
+
+// ---- offline mode (npm run local-start) ----
+
+test('shouldSendTelemetry is false in offline mode, whatever the host', () => {
+  // Offline mode means "no Azure". The localhost rule already covers the
+  // default local-start URL, but a LAN-IP visit (phone testing) would
+  // otherwise count as production and load the App Insights SDK.
+  for (const host of ['www.yetanotherquiz.com', '192.168.1.20:4290', '127.0.0.1:4290']) {
+    assert.equal(shouldSendTelemetry({ protocol: 'http:', host }, { offline: true }), false, host);
+  }
+});
+
+test('shouldSendTelemetry outside offline mode is unchanged (production still reports)', () => {
+  assert.equal(shouldSendTelemetry({ protocol: 'https:', host: 'www.yetanotherquiz.com' }, { offline: false }), true);
+  assert.equal(shouldSendTelemetry({ protocol: 'https:', host: 'www.yetanotherquiz.com' }), true);
+});

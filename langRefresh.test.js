@@ -154,7 +154,11 @@ function fakeTileDoc(tilesSpec) {
     };
     const tile = {
       _attrs: { class: 'find-tile' },
-      dataset: { name: spec.initialName ?? '' },
+      dataset: /** @type {Record<string, string>} */ (
+        spec.initialTip === undefined
+          ? { name: spec.initialName ?? '' }
+          : { name: spec.initialName ?? '', tip: spec.initialTip }
+      ),
       querySelector: (/** @type {string} */ sel) => (sel === 'img' ? img : null),
       classList: { contains: (/** @type {string} */ k) => k === 'find-tile' },
     };
@@ -195,6 +199,23 @@ test('refreshTileNames: re-applies countryName to every registered tile', () => 
   assert.equal(doc.img('pl').alt, 'Polska');
   assert.equal(doc.tile('de').dataset.name, 'Niemcy');
   assert.equal(doc.img('de').alt, 'Niemcy');
+  _resetCacheForTests();
+});
+
+test('refreshTileNames: re-translates the hover bubble (data-tip) too, when the tile has one', () => {
+  // findFlag / Connect tiles use the shared `.hover-tip` bubble, which reads
+  // `data-tip`. Before this, a language switch left the bubble in the old
+  // language while the name and alt text moved on.
+  _seedCacheForTests({ country: { pl: 'Polska' } });
+  const doc = fakeTileDoc([
+    { code: 'pl', initialName: 'Poland', initialAlt: 'Poland', initialTip: 'Poland' },
+    { code: 'de', initialName: 'Germany', initialAlt: 'Germany' },
+  ]);
+  bindTileCountry(doc.tile('pl'), sovereign('pl', 'Poland'));
+  bindTileCountry(doc.tile('de'), sovereign('de', 'Germany'));
+  refreshTileNames(/** @type {any} */ (doc));
+  assert.equal(doc.tile('pl').dataset.tip, 'Polska');
+  assert.equal('tip' in doc.tile('de').dataset, false, 'a tile without a bubble does not gain one');
   _resetCacheForTests();
 });
 

@@ -274,10 +274,16 @@ const MICROSTATE_CODES = new Set([
  *   - Every flag-filled element gets `.is-flagged` so the fills can be
  *     found (e.g. to settle them to their correctness wash on the next answer).
  *
+ * `status` may also be `null`: the flag is stamped with no verdict (no flash,
+ * no status class, and a thin ink outline instead of a green / red one), for
+ * surfaces where a country on the map is neither right nor wrong yet
+ * (Connect's typed guesses). A later call with `'correct'` / `'wrong'` on the
+ * same country puts the verdict on top.
+ *
  * @param {any} svg     mounted `<svg>` root
  * @param {string} code ISO 3166-1 alpha-2
  * @param {string} svgBase  flag-svg directory, e.g. `'../flags/svg/'`
- * @param {'correct' | 'wrong'} status
+ * @param {'correct' | 'wrong' | null} status
  */
 export function paintCountryFlag(svg, code, svgBase, status) {
   if (!svg || typeof code !== 'string') return;
@@ -286,7 +292,9 @@ export function paintCountryFlag(svg, code, svgBase, status) {
   /** @type {any} */
   const doc = svg.ownerDocument || globalThis.document;
   if (!doc || typeof doc.createElementNS !== 'function') return;
-  const statusClass = status === 'wrong' ? 'is-flag-wrong' : 'is-flag-correct';
+  const statusClass = status === 'wrong' ? 'is-flag-wrong'
+    : status === 'correct' ? 'is-flag-correct'
+      : null;
   const patternId = `flagfill-${id}`;
   if (!svg.querySelector(`#${patternId}`)) {
     let defs = svg.querySelector('defs');
@@ -311,7 +319,7 @@ export function paintCountryFlag(svg, code, svgBase, status) {
     defs.appendChild(pattern);
   }
   const fill = `url(#${patternId})`;
-  const flashColor = FLAG_FLASH_COLORS[status];
+  const flashColor = status ? FLAG_FLASH_COLORS[status] : undefined;
   // Overlay a green / red clone of the answered shape on top of the flag.
   // The CSS `flag-flash` animation holds it solid briefly (a green / red
   // "got it / missed it" stamp) then settles it to a soft 40% wash that
@@ -360,6 +368,14 @@ export function paintCountryFlag(svg, code, svgBase, status) {
         el.style.strokeWidth = '1.5';
         el.style.strokeOpacity = '0.6';
         el.style.vectorEffect = 'non-scaling-stroke';
+      } else {
+        // No verdict: a thin ink hairline instead, so a flag whose edge is
+        // white (Poland, Japan) still reads as a shape against the pale map.
+        // Ink is what an answered microstate ring is stroked in, too.
+        el.style.stroke = 'var(--primary-color)';
+        el.style.strokeWidth = '1';
+        el.style.strokeOpacity = '0.6';
+        el.style.vectorEffect = 'non-scaling-stroke';
       }
     } else if (typeof el.setAttribute === 'function') {
       el.setAttribute('fill', fill);
@@ -370,7 +386,8 @@ export function paintCountryFlag(svg, code, svgBase, status) {
       // recent (gains `.is-tinted`), it settles to a quiet green / red
       // correctness wash instead of its flag colour — see flagMap.css. The
       // same green / red also stands in for the flag while the map moves.
-      el.classList.add(statusClass);
+      // No verdict, no class: the flag itself stays up the whole time.
+      if (statusClass) el.classList.add(statusClass);
     }
     flash(el);
   };
@@ -554,6 +571,12 @@ export function unhighlightCountry(svg, code) {
  * there. `toggleLabel` is the already-translated `aria-label` for the
  * current (mounted → "hide map") state.
  *
+ * `blank` (optional, Connect only) mounts the map with nothing drawn: the
+ * container gets `.is-blank` and flags/flagMap.css hides every country,
+ * border, coastline and ring except the ones painted with `paintCountryFlag`
+ * (`.is-flagged`). So a page can show just the countries in play on an empty
+ * background. {@link revealBlankMap} brings the whole map back.
+ *
  * @param {{
  *   container: HTMLElement,
  *   url: string,
@@ -565,6 +588,7 @@ export function unhighlightCountry(svg, code) {
  *   toggleLabel?: string,
  *   resizable?: boolean,
  *   hugIslands?: boolean,
+ *   blank?: boolean,
  *   fetchImpl?: typeof fetch,
  * }} args
  * @returns {Promise<SVGElement | null>}
@@ -576,6 +600,7 @@ export async function mountFlagMap({
   toggleLabel = 'Hide map',
   resizable = true,
   hugIslands = false,
+  blank = false,
   fetchImpl = globalThis.fetch,
 }) {
   if (!container || !url) return null;
@@ -595,6 +620,11 @@ export async function mountFlagMap({
   container.innerHTML = text;
   const svg = container.querySelector('svg');
   if (!svg) return null;
+  // Same task as the inline above, so the full map is never painted first.
+  if (container.classList) {
+    if (blank) container.classList.add('is-blank');
+    else container.classList.remove('is-blank');
+  }
   if (!svg.getAttribute('viewBox')) {
     const w = svg.getAttribute('width') || '680';
     const h = svg.getAttribute('height') || '520';
@@ -616,6 +646,18 @@ export async function mountFlagMap({
   if (resizable) makeMapResizable(container, /** @type {any} */ (svg));
   wireCountryHover(/** @type {any} */ (svg));
   return /** @type {SVGElement} */ (svg);
+}
+
+/**
+ * Undo `mountFlagMap({ blank: true })`: drop `.is-blank` from the map
+ * container so every country is drawn again. Connect calls it when the round
+ * ends, so the result reads on the full map. Countries already painted keep
+ * their flags. Safe on a missing container.
+ *
+ * @param {HTMLElement | null} container
+ */
+export function revealBlankMap(container) {
+  if (container && container.classList) container.classList.remove('is-blank');
 }
 
 /**
@@ -1310,6 +1352,35 @@ export function computeMainlandBbox(svg, code, extra) {
   }
   if (!Number.isFinite(minX)) return computeCountriesBbox(svg, [code], extra);
   return padBbox(minX, minY, maxX, maxY, extra);
+}
+
+/**
+ * Bbox covering the main landmass of every listed country: the union of
+ * {@link computeMainlandBbox} over `codes`. For framing a handful of countries
+ * together (Connect's start, finish and latest guess) without one country's
+ * overseas territories (Portugal's Azores, France's French Guiana) dragging the
+ * frame out over an ocean. Codes that don't resolve are skipped; null when
+ * none do.
+ *
+ * @param {any} svg
+ * @param {string[]} codes ISO2 country codes
+ * @returns {{ x: number, y: number, width: number, height: number } | null}
+ */
+export function computeMainlandsBbox(svg, codes) {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const code of codes) {
+    const bb = computeMainlandBbox(svg, code);
+    if (!bb) continue;
+    minX = Math.min(minX, bb.x);
+    minY = Math.min(minY, bb.y);
+    maxX = Math.max(maxX, bb.x + bb.width);
+    maxY = Math.max(maxY, bb.y + bb.height);
+  }
+  if (!Number.isFinite(minX)) return null;
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 }
 
 /**

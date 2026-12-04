@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Connect two countries over land by typing the countries in between. Every guess lands on the world map." />
+    <link rel="canonical" href="https://www.yetanotherquiz.com/connect/" />
+    <link rel="preload" href="../flags/countries.json?v=__BUILD__" as="fetch" type="application/json" crossorigin />
+    <title data-i18n="connect.title">Yet Another Quiz: Connect the Countries</title>
+    <link rel="icon" type="image/svg+xml" href="../favicon.svg?v=__BUILD__" />
+    <link rel="stylesheet" href="../common.css?v=__BUILD__" />
+    <link rel="stylesheet" href="../flags/flagMap.css?v=__BUILD__" />
+    <!-- Connect is a find-style game, so it wears findFlag's stylesheet for the
+         header, text box, suggestion dropdown, flag tiles and result sections,
+         exactly as the daily does. It has no stylesheet of its own. -->
+    <link rel="stylesheet" href="../findFlag/index.css?v=__BUILD__" />
+  </head>
+  <body>
+    <a class="lang-toggle" id="lang-toggle" href="#"></a>
+    <script>
+      // Sync lang paint — resolves the language before any module imports
+      // start, so <html lang> and the toggle flag are both right at first
+      // paint instead of after the i18n.js graph resolves. Pinned by
+      // chrome.test.js.
+      //
+      // <html lang> is not just an a11y nicety here. Every page ships its
+      // markup in English and swaps to Polish from JS, so a Polish phone
+      // rendered Polish text under a declared lang="en" — and Chrome, seeing
+      // content that disagrees with the declaration, offered to translate the
+      // page on every single visit. bootI18n() does set lang, but only after
+      // fetching i18n/pl.json, which is far too late: the prompt has already
+      // been decided. Declaring the resolved language synchronously is what
+      // stops it.
+      (function () {
+        var lang = null;
+        try {
+          var s = localStorage.getItem('gridgame.lang');
+          if (s === 'en' || s === 'pl') lang = s;
+        } catch (e) {}
+        if (!lang) {
+          var n = (navigator.language || '').toLowerCase().split('-')[0];
+          lang = n === 'pl' ? 'pl' : 'en';
+        }
+        document.documentElement.lang = lang;
+        document.getElementById('lang-toggle').setAttribute('data-current', lang);
+      })();
+    </script>
+    <a class="flags-link" href="../flagsdata/" aria-label="Browse flags" title="Browse flags" data-i18n-attr="aria-label:menu.flagsData,title:menu.flagsData"><span class="flags-icon" aria-hidden="true"></span></a>
+    <button
+      type="button"
+      class="burger"
+      aria-label="Open menu"
+      aria-expanded="false"
+      aria-controls="burger-panel"
+      data-label-open="Open menu"
+      data-label-close="Close menu"
+      data-i18n-attr="aria-label:menu.open,data-label-open:menu.open,data-label-close:menu.close"
+      onclick="
+        const open = this.getAttribute('aria-expanded') === 'true';
+        this.setAttribute('aria-expanded', String(!open));
+        this.setAttribute('aria-label', open ? this.dataset.labelOpen : this.dataset.labelClose);
+        document.getElementById('burger-panel').hidden = open;
+      "
+    >
+      <span class="burger-bars" aria-hidden="true"></span>
+    </button>
+    <nav id="burger-panel" class="burger-panel" hidden>
+      <ul class="menu">
+        <li><a class="menu-coffee" href="https://suppi.pl/jgrzegrzolka" target="_blank" rel="noopener noreferrer" data-i18n="coffee">Buy me a coffee</a></li>
+      </ul>
+    </nav>
+
+    <section id="game">
+      <h1 class="sr-only" data-i18n="connect.heading">Connect the countries</h1>
+      <header class="find-header">
+        <span class="find-cat" id="connect-title"></span>
+        <span class="find-count" id="connect-count"></span>
+      </header>
+      <p class="find-blurb" data-i18n="connect.prompt">Join these two countries over land. Type the countries in between.</p>
+      <div class="find-input-wrap" id="connect-input-wrap">
+        <input
+          type="text"
+          class="find-input"
+          id="connect-input"
+          inputmode="text"
+          autocomplete="off"
+          autocapitalize="off"
+          autocorrect="off"
+          spellcheck="false"
+          placeholder="Type a country name…"
+          data-i18n-attr="placeholder:findFlag.typeCountryName"
+        />
+        <ul class="find-suggestions" id="connect-suggestions" hidden></ul>
+      </div>
+      <section id="flag-map-section" aria-hidden="true"></section>
+      <!-- Every guess, newest first, as the same flag tiles findFlag uses. -->
+      <ul class="find-found" id="connect-guesses"></ul>
+      <!-- Bottom dock (playing). Hidden once the round ends; the result's own
+           dock takes over. playAgainInline because both docks carry a Play
+           again and their ids must differ. -->
+      <nav class="dock" id="connect-play-dock" data-dock="giveUp playAgainInline home" data-home="../"></nav>
+    </section>
+
+    <dialog id="zoom">
+      <img alt="" />
+      <p></p>
+    </dialog>
+
+    <section id="result" hidden>
+      <!-- Two routes, each a heading with its length over a row of flags from
+           the start to the end. page.js writes the headings (they carry the
+           count, so no data-i18n). Your route is win only: after a give-up
+           there is none, its heading stays hidden and the shortest route
+           moves up. -->
+      <h2 class="result-section-title" id="connect-your-title" hidden></h2>
+      <ul class="find-result-found" id="connect-your-route"></ul>
+      <h2 class="result-section-title" id="connect-shortest-title"></h2>
+      <ul class="find-result-found" id="connect-route"></ul>
+      <nav class="dock" data-dock="playAgain home" data-home="../"></nav>
+    </section>
+
+    <script type="module">
+      import { bootConnect } from './page.js';
+      import { bootI18n, wireLangToggle } from '../i18n.js';
+      import { wireBurgerDismiss, mountNicknameMenuItem } from '../common.js';
+      bootI18n('../').then((lang) => {
+        wireLangToggle(lang, undefined, { softReload: true, base: '../' });
+        wireBurgerDismiss();
+        mountNicknameMenuItem({
+          rootEl: document.querySelector('#burger-panel .menu'),
+          profileHref: '../profile/',
+        });
+        bootConnect();
+      });
+    </script>
+  </body>
+</html>

@@ -60,6 +60,14 @@
     "sync": "Synchronizuj urządzenia",
     "coffee": "Postaw mi kawę"
   },
+  "connect": {
+    "title": "Yet Another Quiz: Połącz kraje",
+    "heading": "Połącz kraje",
+    "prompt": "Połącz te dwa kraje drogą lądową. Wpisz kraje, które leżą pomiędzy.",
+    "guesses": "Próby: {n}",
+    "yourRoute": "Twoja trasa: {n}",
+    "shortestRoute": "Najkrótsza trasa: {n}"
+  },
   "nickname": {
     "label": "Pseudonim",
     "save": "Zapisz",

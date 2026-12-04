@@ -938,7 +938,16 @@ test('bird-bearing flags carry the bird motif AND the animal motif (subset pin)'
 
 // ---- the ttt-puzzle-generator skill's numbers -----------------------------
 
-test('the ttt-puzzle-generator skill states the pool sizes it actually has', () => {
+// The skill lives with the agent files (`.claude/`), which are not part of
+// every checkout — a clone without them has no prose to drift, so the pin
+// has nothing to check. Skip (visibly) rather than fail on ENOENT.
+const TTT_SKILL_PATH = join(HERE, '..', '.claude', 'skills', 'ttt-puzzle-generator', 'SKILL.md');
+
+test('the ttt-puzzle-generator skill states the pool sizes it actually has', (t) => {
+  if (!existsSync(TTT_SKILL_PATH)) {
+    t.skip('agent files not present (.claude/skills/ttt-puzzle-generator/SKILL.md)');
+    return;
+  }
   // Why this test exists: that skill is the reference an agent reads BEFORE
   // touching the generator, and it had drifted to "142 categories / 32 metric
   // families / 20 flag-visual" while the live pool was 159 / 40 / 19. Nothing
@@ -949,10 +958,7 @@ test('the ttt-puzzle-generator skill states the pool sizes it actually has', () 
   // and the fix is one edit to the sentence that is now wrong. A skill that
   // quietly describes a smaller pool than the one it governs is worse than a
   // skill with no numbers at all, because the reader trusts it.
-  const skill = readFileSync(
-    join(HERE, '..', '.claude', 'skills', 'ttt-puzzle-generator', 'SKILL.md'),
-    'utf-8',
-  );
+  const skill = readFileSync(TTT_SKILL_PATH, 'utf-8');
   const full = buildRandomCategoryPool();
   const flag = buildFlagCategoryPool();
   const visual = full.filter((c) => isFlagVisualCategory(c));

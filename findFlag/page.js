@@ -4,8 +4,6 @@ import {
   ALL_MOTIFS,
   STRIPES_ORIENTATIONS_FOR_RANDOM,
   METRIC_KEYS,
-  suggest,
-  exactSingleMatch,
 } from '../flags/engine.js';
 import { buildMetricTierItems } from '../flags/metricTiers.js';
 import { createMetricHub } from '../flags/metricHub.js';
@@ -28,7 +26,10 @@ import { createColorCountPicker } from '../colorCountPicker.js';
 import { pickCelebration } from '../flags/quiz.js';
 import { t, countryName, withLocalizedAliases } from '../i18n.js';
 import { runCelebration } from '../confetti.js';
-import { bindTileCountry, refreshTileNames } from '../langRefresh.js';
+import { refreshTileNames } from '../langRefresh.js';
+import { wireCountryInput, flashWrongInput } from '../flags/countryInput.js';
+import { createFlagTile } from '../flags/flagTile.js';
+import { wireFlagZoomBackdropClose } from '../flags/flagZoom.js';
 import { refreshChooserI18n } from './chooserI18n.js';
 import { shareUrl, makeColorSwatch } from '../common.js';
 import { getOrCreateDeviceId } from '../flags/identity.js';
@@ -189,37 +190,9 @@ export function bootFindFlag() {
   const resultEl = document.getElementById('result');
 
   const zoom = /** @type {HTMLDialogElement} */ (document.getElementById('zoom'));
-  const zoomImg = zoom.querySelector('img');
-  const zoomName = zoom.querySelector('p');
-  function openZoom(c) {
-    zoomImg.src = `../flags/svg/${c.code}.svg`;
-    const displayName = countryName(c);
-    zoomImg.alt = displayName;
-    zoomName.textContent = displayName;
-    zoom.showModal();
-  }
-  zoom.addEventListener('click', (e) => {
-    if (e.target === zoom) zoom.close();
-  });
-
-  function flagTile(c) {
-    const displayName = countryName(c);
-    const li = document.createElement('li');
-    // `hover-tip` + `data-tip` is the shared hover-label bubble (common.css).
-    // `data-name` stays: it is the site-wide "this tile's country" attribute
-    // that other rules and the tests read.
-    li.className = 'find-tile hover-tip';
-    li.dataset.name = displayName;
-    li.dataset.tip = displayName;
-    bindTileCountry(li, c);
-    li.addEventListener('click', () => openZoom(c));
-    const img = document.createElement('img');
-    img.src = `../flags/svg/${c.code}.svg`;
-    img.alt = displayName;
-    img.loading = 'lazy';
-    li.appendChild(img);
-    return li;
-  }
+  wireFlagZoomBackdropClose(zoom);
+  /** @param {import('../flags/group.js').Country} c */
+  const flagTile = (c) => createFlagTile(c, { svgBase: '../flags/svg/', zoom });
 
   const includeAll = isFindIncludeAll();
   const initialFilter = parseFilterFromUrl(window.location.search);
@@ -702,8 +675,6 @@ export function bootFindFlag() {
     catEl.replaceChildren(renderCriteriaInline(filter, t));
     updateCount();
 
-    let matches = [];
-    let selected = 0;
     let finished = false;
 
     function updateCount() {
@@ -718,51 +689,6 @@ export function bootFindFlag() {
       countEl.classList.add('find-count--pulse');
     }
 
-    function renderSuggestions() {
-      sugEl.innerHTML = '';
-      matches.forEach((c, i) => {
-        const li = document.createElement('li');
-        if (i === selected) li.classList.add('selected');
-        const span = document.createElement('span');
-        span.textContent = countryName(c);
-        li.appendChild(span);
-        li.addEventListener('mousedown', (e) => {
-          e.preventDefault();
-          submitCountry(c);
-        });
-        li.addEventListener('mouseenter', () => {
-          selected = i;
-          renderSelected();
-        });
-        sugEl.appendChild(li);
-      });
-      sugEl.hidden = matches.length === 0;
-    }
-    function renderSelected() {
-      for (const [i, li] of sugEl.querySelectorAll('li').entries()) {
-        li.classList.toggle('selected', i === selected);
-      }
-    }
-    function updateSuggestions() {
-      matches = suggest(pool, inputEl.value, { excludeCodes: foundCodes });
-      selected = 0;
-      renderSuggestions();
-      const auto = exactSingleMatch(matches, inputEl.value);
-      if (auto) submitCountry(auto);
-    }
-
-    function shakeInput() {
-      inputEl.classList.remove('shake');
-      void inputEl.offsetWidth; // force a reflow so re-adding .shake restarts the animation.
-      inputEl.classList.add('shake');
-    }
-    function flashWrong() {
-      inputEl.classList.remove('wrong', 'shake');
-      void inputEl.offsetWidth;
-      inputEl.classList.add('wrong', 'shake');
-      setTimeout(() => inputEl.classList.remove('wrong', 'shake'), 700);
-    }
-
     function appendFound(c) {
       foundEl.insertBefore(flagTile(c), foundEl.firstChild);
     }
@@ -774,54 +700,25 @@ export function bootFindFlag() {
         appendFound(c);
         updateCount();
         pulseCount();
-        inputEl.value = '';
-        matches = [];
-        renderSuggestions();
+        countryInput.clear();
         if (foundCodes.size === targetCodes.size) finish();
         return;
       }
-      if (outcome.kind === 'duplicate') {
-        shakeInput();
-        return;
-      }
       if (outcome.kind === 'wrong-category') {
-        flashWrong();
-        inputEl.value = '';
-        matches = [];
-        renderSuggestions();
+        flashWrongInput(inputEl);
+        countryInput.clear();
         return;
       }
-      shakeInput();
+      // 'duplicate' and anything unexpected: a nudge, the text stays.
+      countryInput.shake();
     }
 
-    inputEl.addEventListener('input', updateSuggestions);
-    inputEl.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        const picked = matches[selected];
-        if (picked) submitCountry(picked);
-        else shakeInput();
-        return;
-      }
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        if (matches.length === 0) return;
-        selected = (selected + 1) % matches.length;
-        renderSelected();
-        return;
-      }
-      if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        if (matches.length === 0) return;
-        selected = (selected - 1 + matches.length) % matches.length;
-        renderSelected();
-        return;
-      }
-      if (e.key === 'Escape') {
-        inputEl.value = '';
-        matches = [];
-        renderSuggestions();
-      }
+    const countryInput = wireCountryInput({
+      input: inputEl,
+      list: sugEl,
+      getPool: () => pool,
+      getExcluded: () => foundCodes,
+      onPick: submitCountry,
     });
 
     giveUpEl.addEventListener('click', () => finish());
@@ -924,7 +821,7 @@ export function bootFindFlag() {
         for (const c of targets) targetCodes.add(c.code);
         catEl.replaceChildren(renderCriteriaInline(filter, t));
         refreshTileNames();
-        renderSuggestions();
+        countryInput.refresh();
       },
     };
   }

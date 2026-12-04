@@ -24,6 +24,7 @@
  */
 
 import { getOrCreateDeviceId } from '../flags/identity.js';
+import { isOfflineMode } from '../offlineMode.js';
 
 const CONNECTION_STRING =
   'InstrumentationKey=4158d8f2-63f5-49d6-a7b4-79b4e97e5af5;' +
@@ -86,12 +87,15 @@ let initialised = false;
  * Known remaining gap, deliberately not closed here: serving the dev site over a
  * LAN IP (`http://192.168.x.x:4280`, how you test from a phone) still counts as
  * production. Closing that means deciding which private ranges are "dev", which
- * is a bigger call than this fix.
+ * is a bigger call than this fix. (Offline mode — `npm run local-start` — is
+ * closed regardless of host: that mode promises no Azure traffic at all.)
  *
  * @param {{ protocol: string, host: string }} location
+ * @param {{ offline?: boolean }} [opts]  defaults to detecting the page's mode
  * @returns {boolean}
  */
-export function shouldSendTelemetry(location) {
+export function shouldSendTelemetry(location, { offline = isOfflineMode() } = {}) {
+  if (offline) return false;
   const protocol = location?.protocol ?? '';
   if (protocol !== 'http:' && protocol !== 'https:') return false;
   return !/^(localhost|127\.0\.0\.1|\[::1\])(:|$)/.test(location?.host ?? '');

@@ -1,0 +1,233 @@
+[
+  {
+    "n": 1,
+    "date": "2026-06-06",
+    "filter": "continent:Europe,motif:cross,motif:!coat-of-arms",
+    "answers": [
+      "ch",
+      "dk",
+      "fi",
+      "gb",
+      "gr",
+      "is",
+      "li",
+      "mt",
+      "no",
+      "se"
+    ],
+    "description": {
+      "en": "Find all European flags with a cross and no coat of arms.",
+      "pl": "Znajdź wszystkie europejskie flagi z krzyżem i bez herbu."
+    },
+    "additionalDescription": {
+      "en": "Sovereign countries only.",
+      "pl": "Tylko państwa suwerenne."
+    },
+    "notes": {
+      "mt": {
+        "en": "Malta's George Cross sits small in the canton, but it is a cross.",
+        "pl": "Krzyż Jerzego na fladze Malty jest mały i schowany w rogu, ale to wciąż krzyż."
+      }
+    }
+  },
+  {
+    "n": 2,
+    "date": "2026-06-07",
+    "filter": "motif:union-jack",
+    "answers": [
+      "au",
+      "fj",
+      "gb",
+      "nz",
+      "tv"
+    ],
+    "description": {
+      "en": "Find all flags that carry the Union Jack.",
+      "pl": "Znajdź wszystkie flagi z Union Jackiem."
+    },
+    "additionalDescription": {
+      "en": "Sovereign countries only.",
+      "pl": "Tylko państwa suwerenne."
+    }
+  },
+  {
+    "n": 3,
+    "date": "2026-06-08",
+    "filter": "motif:eu-member",
+    "answers": [
+      "at",
+      "be",
+      "bg",
+      "cy",
+      "cz",
+      "de",
+      "dk",
+      "ee",
+      "es",
+      "fi",
+      "fr",
+      "gr",
+      "hr",
+      "hu",
+      "ie",
+      "it",
+      "lt",
+      "lu",
+      "lv",
+      "mt",
+      "nl",
+      "pl",
+      "pt",
+      "ro",
+      "se",
+      "si",
+      "sk"
+    ],
+    "description": {
+      "en": "Find the flags of all European Union member states.",
+      "pl": "Znajdź flagi wszystkich państw członkowskich Unii Europejskiej."
+    },
+    "additionalDescription": {
+      "en": "Sovereign countries only.",
+      "pl": "Tylko państwa suwerenne."
+    }
+  },
+  {
+    "n": 4,
+    "date": "2026-06-09",
+    "filter": "continent:Africa,color:green,color:!red",
+    "answers": [
+      "ci",
+      "ga",
+      "ls",
+      "ne",
+      "ng",
+      "rw",
+      "sl",
+      "tz"
+    ],
+    "description": {
+      "en": "Find all African flags with green but no red.",
+      "pl": "Znajdź wszystkie afrykańskie flagi z zielonym, ale bez czerwonego."
+    },
+    "additionalDescription": {
+      "en": "Sovereign countries only.",
+      "pl": "Tylko państwa suwerenne."
+    }
+  },
+  {
+    "n": 5,
+    "date": "2026-06-10",
+    "kind": "manual",
+    "title": {
+      "en": "Danube countries",
+      "pl": "Kraje nad Dunajem"
+    },
+    "answers": [
+      "de",
+      "at",
+      "sk",
+      "hu",
+      "hr",
+      "rs",
+      "ro",
+      "bg",
+      "md",
+      "ua"
+    ],
+    "description": {
+      "en": "Find all countries the Danube flows through.",
+      "pl": "Znajdź wszystkie kraje, przez które przepływa Dunaj."
+    },
+    "additionalDescription": {
+      "en": "Sovereign countries only.",
+      "pl": "Tylko państwa suwerenne."
+    }
+  },
+  {
+    "n": 6,
+    "date": "2026-06-11",
+    "kind": "superlative",
+    "metric": "population",
+    "scope": "world",
+    "direction": "most",
+    "topN": 10,
+    "title": {
+      "en": "10 most populous countries",
+      "pl": "10 najbardziej zaludnionych krajów"
+    },
+    "answers": [
+      "in",
+      "cn",
+      "us",
+      "id",
+      "pk",
+      "ng",
+      "br",
+      "bd",
+      "ru",
+      "mx"
+    ],
+    "description": {
+      "en": "Find the 10 countries with the largest population.",
+      "pl": "Znajdź 10 krajów o największej liczbie ludności."
+    },
+    "additionalDescription": {
+      "en": "Sovereign countries only.",
+      "pl": "Tylko państwa suwerenne."
+    }
+  },
+  {
+    "n": 7,
+    "date": "2026-06-12",
+    "filter": "continent:South America,motif:star-or-moon",
+    "answers": [
+      "ar",
+      "bo",
+      "br",
+      "cl",
+      "ec",
+      "py",
+      "sr",
+      "uy",
+      "ve"
+    ],
+    "description": {
+      "en": "Find all South American flags with a star, sun or moon.",
+      "pl": "Znajdź wszystkie południowoamerykańskie flagi z gwiazdą, słońcem lub księżycem."
+    },
+    "additionalDescription": {
+      "en": "Sovereign countries only.",
+      "pl": "Tylko państwa suwerenne."
+    }
+  },
+  {
+    "n": 8,
+    "date": "2026-06-13",
+    "filter": "continent:Europe,stripesOnly:horizontal,colorCount:3",
+    "answers": [
+      "bg",
+      "de",
+      "ee",
+      "hu",
+      "lt",
+      "lu",
+      "nl",
+      "ru"
+    ],
+    "description": {
+      "en": "Find all European flags made of horizontal stripes in exactly three colours.",
+      "pl": "Znajdź wszystkie europejskie flagi z poziomych pasów w dokładnie trzech kolorach."
+    },
+    "additionalDescription": {
+      "en": "Sovereign countries only.",
+      "pl": "Tylko państwa suwerenne."
+    },
+    "notes": {
+      "at": {
+        "en": "Three stripes, but only two colours: red, white, red.",
+        "pl": "Trzy pasy, ale tylko dwa kolory: czerwony, biały, czerwony."
+      }
+    }
+  }
+]

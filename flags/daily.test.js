@@ -11,6 +11,7 @@ import { flagsGamePool, loadCountries, createCountry } from './group.js';
 import { auditPuzzle } from './ambiguityAudit.js';
 import { validateCatalog } from './dailyValidate.js';
 import { metricFileFor, buildSuperlativeTileMeta } from './superlativeRank.js';
+import { resolveCatalogDir } from '../tooling/catalogDir.js';
 
 /** @typedef {import('./group.js').Country} Country */
 /** @typedef {import('./daily.js').DailyPuzzle} DailyPuzzle */
@@ -20,9 +21,11 @@ const COUNTRIES = loadCountries(JSON.parse(readFileSync(join(HERE, 'countries.js
 // Single source of truth (Feature R) — `puzzles.json` carries every
 // entry past, present and future, each with its own `date`. Lives in
 // `.catalog/` (blob is canonical, no committed copy in the repo).
-// Run `npm run catalog:pull` once before invoking the test suite; CI
-// does this as a pre-test step in deploy.yml.
-const CATALOG_DIR = join(HERE, '..', '.catalog');
+// Run `node authoring/pull.mjs` once before invoking the test suite; CI
+// does this as a pre-test step in deploy.yml. Without a pulled copy
+// (offline / no Azure access) the committed mocks in `offline/catalog/`
+// stand in — see tooling/catalogDir.js.
+const CATALOG_DIR = resolveCatalogDir(join(HERE, '..'));
 /** @type {DailyPuzzle[]} */
 const PUZZLES = JSON.parse(readFileSync(join(CATALOG_DIR, 'puzzles.json'), 'utf-8'));
 

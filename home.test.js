@@ -97,3 +97,27 @@ test('hero: the stamp animation respects prefers-reduced-motion', () => {
     'reduced-motion must stop the stamp cross-fade',
   );
 });
+
+// ---- Connect: reachable from the home burger only (not a home tile yet) ----
+
+/** The home page's burger menu block. */
+function homeBurger() {
+  const m = html.match(/<nav id="burger-panel"[^>]*>[\s\S]*?<\/nav>/);
+  assert.ok(m, 'index.html must carry the burger panel');
+  return m[0];
+}
+
+test('home burger: Connect sits after "Make a puzzle", above the coffee divider', () => {
+  const hrefs = [...homeBurger().matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(hrefs, ['findFlag/', 'connect/', 'https://suppi.pl/jgrzegrzolka']);
+});
+
+test('home burger: the Connect item is translated (Connect the countries / Połącz kraje)', () => {
+  assert.match(homeBurger(), /<li><a href="connect\/" data-i18n="connect\.heading">Connect the countries<\/a><\/li>/);
+});
+
+test('home page: Connect is not on the main screen yet, only in the burger', () => {
+  const outsideBurger = html.replace(homeBurger(), '');
+  assert.doesNotMatch(outsideBurger, /connect\//);
+  assert.doesNotMatch(pageJs, /connect\//, 'page.js must not add a Connect tile or link');
+});

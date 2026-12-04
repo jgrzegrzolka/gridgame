@@ -1,0 +1,240 @@
+[
+  {
+    "puzzleId": 8,
+    "deviceId": "offline-seed-01",
+    "foundCodes": [
+      "de",
+      "nl",
+      "hu",
+      "bg",
+      "ru",
+      "lt",
+      "ee",
+      "lu"
+    ],
+    "wrongCodes": [],
+    "totalCount": 8
+  },
+  {
+    "puzzleId": 8,
+    "deviceId": "offline-seed-02",
+    "foundCodes": [
+      "de",
+      "nl",
+      "hu",
+      "bg",
+      "ru",
+      "lt"
+    ],
+    "wrongCodes": [
+      "at"
+    ],
+    "totalCount": 8
+  },
+  {
+    "puzzleId": 8,
+    "deviceId": "offline-seed-03",
+    "foundCodes": [
+      "de",
+      "nl",
+      "hu",
+      "ru"
+    ],
+    "wrongCodes": [
+      "at",
+      "lv"
+    ],
+    "totalCount": 8
+  },
+  {
+    "puzzleId": 8,
+    "deviceId": "offline-seed-04",
+    "foundCodes": [
+      "de",
+      "nl",
+      "hu",
+      "bg",
+      "ru",
+      "ee"
+    ],
+    "wrongCodes": [
+      "am"
+    ],
+    "totalCount": 8
+  },
+  {
+    "puzzleId": 8,
+    "deviceId": "offline-seed-05",
+    "foundCodes": [
+      "de",
+      "nl",
+      "ru",
+      "lu"
+    ],
+    "wrongCodes": [
+      "at",
+      "ua"
+    ],
+    "totalCount": 8
+  },
+  {
+    "puzzleId": 8,
+    "deviceId": "offline-seed-06",
+    "foundCodes": [
+      "de",
+      "hu",
+      "bg",
+      "lt",
+      "ee"
+    ],
+    "wrongCodes": [
+      "lv"
+    ],
+    "totalCount": 8
+  },
+  {
+    "puzzleId": 8,
+    "deviceId": "offline-seed-07",
+    "foundCodes": [
+      "de",
+      "nl",
+      "hu",
+      "bg",
+      "ru",
+      "lt",
+      "ee"
+    ],
+    "wrongCodes": [
+      "at"
+    ],
+    "totalCount": 8
+  },
+  {
+    "puzzleId": 8,
+    "deviceId": "offline-seed-08",
+    "foundCodes": [
+      "de",
+      "nl",
+      "hu"
+    ],
+    "wrongCodes": [
+      "at",
+      "pl",
+      "am"
+    ],
+    "totalCount": 8
+  },
+  {
+    "puzzleId": 7,
+    "deviceId": "offline-seed-01",
+    "foundCodes": [
+      "ar",
+      "br",
+      "cl",
+      "uy",
+      "ve"
+    ],
+    "wrongCodes": [
+      "co"
+    ],
+    "totalCount": 9
+  },
+  {
+    "puzzleId": 7,
+    "deviceId": "offline-seed-02",
+    "foundCodes": [
+      "ar",
+      "br",
+      "cl",
+      "uy",
+      "py",
+      "ve",
+      "ec"
+    ],
+    "wrongCodes": [],
+    "totalCount": 9
+  },
+  {
+    "puzzleId": 7,
+    "deviceId": "offline-seed-03",
+    "foundCodes": [
+      "ar",
+      "br",
+      "cl"
+    ],
+    "wrongCodes": [
+      "co",
+      "pe"
+    ],
+    "totalCount": 9
+  },
+  {
+    "puzzleId": 7,
+    "deviceId": "offline-seed-04",
+    "foundCodes": [
+      "ar",
+      "bo",
+      "br",
+      "cl",
+      "ec",
+      "py",
+      "sr",
+      "uy",
+      "ve"
+    ],
+    "wrongCodes": [],
+    "totalCount": 9
+  },
+  {
+    "puzzleId": 6,
+    "deviceId": "offline-seed-01",
+    "foundCodes": [
+      "in",
+      "cn",
+      "us",
+      "id",
+      "br",
+      "ru"
+    ],
+    "wrongCodes": [
+      "jp"
+    ],
+    "totalCount": 10
+  },
+  {
+    "puzzleId": 6,
+    "deviceId": "offline-seed-02",
+    "foundCodes": [
+      "in",
+      "cn",
+      "us",
+      "id",
+      "pk",
+      "ng",
+      "br",
+      "bd"
+    ],
+    "wrongCodes": [
+      "jp",
+      "et"
+    ],
+    "totalCount": 10
+  },
+  {
+    "puzzleId": 6,
+    "deviceId": "offline-seed-03",
+    "foundCodes": [
+      "in",
+      "cn",
+      "us",
+      "br",
+      "ru",
+      "mx"
+    ],
+    "wrongCodes": [
+      "jp",
+      "de"
+    ],
+    "totalCount": 10
+  }
+]

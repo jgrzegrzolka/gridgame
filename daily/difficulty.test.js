@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 import { scoreEntry } from './difficulty.js';
+import { resolveCatalogDir } from '../tooling/catalogDir.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -233,7 +234,9 @@ test('scoreEntry: superlative with a continent scope gets NO worldwide bump (reg
 const COUNTRIES = JSON.parse(readFileSync(join(HERE, '..', 'flags', 'countries.json'), 'utf-8'));
 const BY_CODE = Object.fromEntries(COUNTRIES.map((c) => [c.code, c]));
 /** @type {{ n: number, filter: string, answers: string[] }[]} */
-const PUZZLES = JSON.parse(readFileSync(join(HERE, '..', '.catalog', 'puzzles.json'), 'utf-8'));
+// Pulled `.catalog/` when present (CI), else the offline mocks — whose #1
+// and #3 are authored to the same filters these anchors describe.
+const PUZZLES = JSON.parse(readFileSync(join(resolveCatalogDir(join(HERE, '..')), 'puzzles.json'), 'utf-8'));
 
 function find(catalog, n) {
   const e = catalog.find((x) => x.n === n);

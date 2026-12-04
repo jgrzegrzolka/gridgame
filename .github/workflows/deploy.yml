@@ -124,7 +124,7 @@ jobs:
           echo "${changed}"
           # Strip-list — paths whose changes never reach the deployed
           # artifact. Keep in sync with the strip steps in `deploy`.
-          shipped=$(echo "${changed}" | grep -vE '^(\.github/|infra/|scripts/|authoring/|party/|daily/backlog/|daily/ideas/|.*\.md$|.*\.test\.js$|tsconfig.*\.json$|package.*\.json$|partykit\.json$)' || true)
+          shipped=$(echo "${changed}" | grep -vE '^(\.github/|infra/|scripts/|authoring/|offline/|party/|daily/backlog/|daily/ideas/|.*\.md$|.*\.test\.js$|tsconfig.*\.json$|package.*\.json$|partykit\.json$)' || true)
           if [ -z "${shipped}" ]; then
             echo "No shipped paths changed — skipping deploy + CF purge."
             echo "should_deploy=false" >> "$GITHUB_OUTPUT"
@@ -187,10 +187,12 @@ jobs:
         # alone pushes us over. None of these are needed at runtime:
         # node_modules and scripts/ are build-time only; party/ is the PartyKit
         # server (deploys separately via deploy-partykit.yml); .github/ holds
-        # workflow metadata. Tests and config files are stripped as a bonus —
-        # the static site never references them.
+        # workflow metadata. offline/ holds the mock catalog + API fixtures
+        # for `npm run local-start` — never served in production. Tests and
+        # config files are stripped as a bonus — the static site never
+        # references them.
         run: |
-          rm -rf node_modules party scripts authoring .github .git
+          rm -rf node_modules party scripts authoring offline .github .git
           find . -name '*.test.js' -delete
           rm -f tsconfig*.json package*.json partykit.json *.md
       - name: Deploy to Azure Static Web Apps (swa-yetanotherquiz-v3, West US 2)
@@ -249,6 +251,7 @@ jobs:
               "https://www.yetanotherquiz.com/flagQuiz/",
               "https://www.yetanotherquiz.com/flagQuiz/stats/",
               "https://www.yetanotherquiz.com/findFlag/",
+              "https://www.yetanotherquiz.com/connect/",
               "https://www.yetanotherquiz.com/daily/",
               "https://www.yetanotherquiz.com/daily/archive.html",
               "https://www.yetanotherquiz.com/flagsdata/",
