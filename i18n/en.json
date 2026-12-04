@@ -60,6 +60,14 @@
     "sync": "Sync across devices",
     "coffee": "Buy me a coffee"
   },
+  "connect": {
+    "title": "Yet Another Quiz: Connect the Countries",
+    "heading": "Connect the countries",
+    "prompt": "Join these two countries over land. Type the countries in between.",
+    "guesses": "Guesses: {n}",
+    "yourRoute": "Your route: {n}",
+    "shortestRoute": "Shortest route: {n}"
+  },
   "nickname": {
     "label": "Nickname",
     "save": "Save",

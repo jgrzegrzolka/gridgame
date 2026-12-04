@@ -1,0 +1,14 @@
+{
+  "singleUseTokens": [
+    {
+      "token": "motif:union-jack",
+      "sovs": 5,
+      "reason": "Tiny set; once a player has found every Union Jack flag, any compound reads as recall."
+    },
+    {
+      "token": "motif:weapon",
+      "sovs": 13,
+      "reason": "Small, memorable set; compounds would replay the same handful of flags."
+    }
+  ]
+}

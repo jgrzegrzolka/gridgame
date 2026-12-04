@@ -4,9 +4,9 @@ import { readFileSync } from 'node:fs';
 import {
   mountFlagMap, tagCountryPaths, cropToCountries,
   offsetHitTargetCenter, paintCountryFlag, settleFlagToTint,
-  revealFlagImage, computeMainlandBbox, highlightCountry, unhighlightCountry,
+  revealFlagImage, computeMainlandBbox, highlightCountry, unhighlightCountry, computeMainlandsBbox,
   pickNearestHitTarget, neutralizeMarkerCircles, planIslandMarker, addHideButton,
-  hoverableRings,
+  hoverableRings, revealBlankMap,
 } from './flagMap.js';
 
 test('the world map carries an injected Åland (ax) element', () => {
@@ -287,6 +287,29 @@ test('paintCountryFlag drops a green tint overlay on top of the flag (correct)',
   assert.ok(flashes.every((f) => f.getAttribute('class') === 'flag-flash'));
 });
 
+test('paintCountryFlag with a null verdict stamps the flag with an ink outline, no flash, no status class', () => {
+  const svg = fakeFlagSvg();
+  paintCountryFlag(svg, 'es', '../flags/svg/', null);
+  const { innerPath, hit } = svg._refs;
+  assert.equal(innerPath.style.fill, 'url(#flagfill-es)');
+  assert.equal(innerPath.classList.contains('is-flagged'), true);
+  assert.equal(hit.classList.contains('is-flagged'), true, 'a microstate ring still reveals');
+  assert.equal(innerPath.classList.contains('is-flag-correct'), false);
+  assert.equal(innerPath.classList.contains('is-flag-wrong'), false);
+  assert.equal(svg._refs.collectFlashes().length, 0, 'no green / red flash');
+  assert.equal(innerPath.style.stroke, 'var(--primary-color)', 'a neutral ink outline, not green / red');
+});
+
+test('paintCountryFlag can add a verdict on top of an earlier null-verdict stamp', () => {
+  const svg = fakeFlagSvg();
+  paintCountryFlag(svg, 'es', '../flags/svg/', null);
+  paintCountryFlag(svg, 'es', '../flags/svg/', 'correct');
+  const { innerPath } = svg._refs;
+  assert.equal(innerPath.classList.contains('is-flag-correct'), true);
+  assert.equal(innerPath.style.stroke, '#2a8a3a');
+  assert.equal(svg._refs.collectFlashes().length, 2);
+});
+
 test('paintCountryFlag tint overlay is red for a wrong answer', () => {
   const svg = fakeFlagSvg();
   paintCountryFlag(svg, 'es', '../flags/svg/', 'wrong');
@@ -453,6 +476,107 @@ test('mountFlagMap with a missing container is a safe no-op', async () => {
     container: /** @type {any} */ (null), url: '/x.svg', fetchImpl,
   });
   assert.equal(svg, null);
+});
+
+/* Blank map (Connect). `mountFlagMap({ blank: true })` tags the container
+ * `.is-blank`, and flags/flagMap.css then hides every country except the ones
+ * painted with `paintCountryFlag` (`.is-flagged`). `revealBlankMap` takes the
+ * class off again, bringing the whole map back (Connect does it when the round
+ * ends). Every other map (flagQuiz, flagsdata) never opts in. */
+
+/** @returns {{ add(c: string): void, remove(c: string): void, contains(c: string): boolean, _set: Set<string> }} */
+function fakeClassList() {
+  const set = new Set();
+  return { add: (c) => set.add(c), remove: (c) => set.delete(c), contains: (c) => set.has(c), _set: set };
+}
+
+test('mountFlagMap({ blank: true }) tags the map container is-blank', async () => {
+  const container = /** @type {any} */ (fakeContainer());
+  container.classList = fakeClassList();
+  const svg = await mountFlagMap({ container, url: '/x.svg', blank: true, fetchImpl: fakeFetch('<svg width="10" height="10"></svg>') });
+  assert.ok(svg);
+  assert.ok(container.classList.contains('is-blank'));
+});
+
+test('mountFlagMap leaves the map as drawn by default (flagQuiz / flagsdata never go blank)', async () => {
+  const container = /** @type {any} */ (fakeContainer());
+  container.classList = fakeClassList();
+  await mountFlagMap({ container, url: '/x.svg', fetchImpl: fakeFetch('<svg width="10" height="10"></svg>') });
+  assert.deepEqual([...container.classList._set], []);
+});
+
+test('mountFlagMap({ blank: false }) also clears a leftover is-blank', async () => {
+  const container = /** @type {any} */ (fakeContainer());
+  container.classList = fakeClassList();
+  container.classList.add('is-blank');
+  await mountFlagMap({ container, url: '/x.svg', blank: false, fetchImpl: fakeFetch('<svg width="10" height="10"></svg>') });
+  assert.ok(!container.classList.contains('is-blank'));
+});
+
+test('mountFlagMap({ blank: true }) does not tag the container when the map fails to load', async () => {
+  const container = /** @type {any} */ (fakeContainer());
+  container.classList = fakeClassList();
+  await mountFlagMap({ container, url: '/x.svg', blank: true, fetchImpl: fakeFetch('nope', { ok: false }) });
+  assert.ok(!container.classList.contains('is-blank'));
+});
+
+test('revealBlankMap drops is-blank and leaves the other classes alone', () => {
+  const container = { classList: fakeClassList() };
+  container.classList.add('is-blank');
+  container.classList.add('is-finished');
+  revealBlankMap(/** @type {any} */ (container));
+  assert.deepEqual([...container.classList._set], ['is-finished']);
+});
+
+test('revealBlankMap tolerates a missing container', () => {
+  assert.doesNotThrow(() => revealBlankMap(/** @type {any} */ (null)));
+  assert.doesNotThrow(() => revealBlankMap(/** @type {any} */ ({})));
+});
+
+/** Parse CSS into `{ sel, body }` rules, comments stripped (same helper as flagParty/hiddenGuards.test.js). */
+function cssRules(/** @type {string} */ text) {
+  const clean = text.replace(/\/\*[\s\S]*?\*\//g, '');
+  const out = [];
+  const re = /([^{}]+)\{([^}]*)\}/g;
+  let m;
+  while ((m = re.exec(clean))) out.push({ sel: m[1].trim(), body: m[2] });
+  return out;
+}
+const MAP_CSS_RULES = cssRules(readFileSync(new URL('../flags/flagMap.css', import.meta.url), 'utf8'));
+/** @param {string} selector */
+const rulesFor = (selector) => MAP_CSS_RULES.filter((r) => r.sel.split(',').map((x) => x.trim()).includes(selector));
+
+test('flagMap.css: a blank map hides every layer of the drawing (land, borders, ocean, rings)', () => {
+  // Visibility, not display: hidden shapes still have geometry, so the camera
+  // can still frame them (computeMainlandsBbox uses getBBox), and hidden
+  // shapes get no pointer events, so hovering blank space reveals nothing.
+  // <defs> is left alone because it holds the flag <pattern>s the painted
+  // countries are filled with.
+  const rules = rulesFor('#flag-map-section.is-blank > svg > :not(defs)');
+  assert.ok(rules.some((r) => /visibility:\s*hidden/.test(r.body)), 'hide rule missing');
+});
+
+test('flagMap.css: on a blank map, painted countries (and their rings and flash) still show', () => {
+  for (const sel of ['#flag-map-section.is-blank > svg .is-flagged', '#flag-map-section.is-blank > svg .flag-flash']) {
+    assert.ok(rulesFor(sel).some((r) => /visibility:\s*visible/.test(r.body)), `${sel} must be visible`);
+  }
+});
+
+test('flagMap.css: every blank-map rule is scoped under #flag-map-section.is-blank, so other maps are untouched', () => {
+  const selectors = MAP_CSS_RULES.flatMap((r) => r.sel.split(',').map((x) => x.trim())).filter((x) => x.includes('is-blank'));
+  assert.ok(selectors.length >= 3, 'expected the blank-map rules');
+  for (const sel of selectors) assert.match(sel, /^#flag-map-section\.is-blank > svg\b/, sel);
+});
+
+test('only Connect opts into the blank map; flagQuiz and flagsdata mount the map as before', () => {
+  const repo = new URL('../', import.meta.url);
+  const read = (/** @type {string} */ f) => readFileSync(new URL(f, repo), 'utf8');
+  for (const f of ['flagQuiz/page.js', 'flagsdata/page.js']) {
+    const src = read(f);
+    assert.ok(src.includes('mountFlagMap('), `${f} should still mount the map`);
+    assert.doesNotMatch(src, /\bblank\s*:/, `${f} must not blank the map`);
+    assert.doesNotMatch(src, /revealBlankMap/, f);
+  }
 });
 
 /* Container fake with enough querySelectorAll surface to test the
@@ -673,6 +797,25 @@ function fakeSvgWithPaths(code, paths) {
     querySelector: (sel) => (sel === `#${code}` ? el : null),
   };
 }
+
+test('computeMainlandsBbox unions the mainlands of several countries, skipping unknown codes', () => {
+  const boxes = {
+    pt: [{ x: 100, y: 200, width: 20, height: 40 }, { x: 10, y: 150, width: 4, height: 4 }], // + Azores far west
+    pl: [{ x: 300, y: 100, width: 50, height: 40 }],
+  };
+  const svg = {
+    querySelector: (sel) => {
+      const paths = boxes[sel.slice(1)];
+      if (!paths) return null;
+      const leaves = paths.map((p) => ({ getBBox: () => p }));
+      return { querySelectorAll: () => leaves, getBBox: () => paths[0] };
+    },
+  };
+  const bb = computeMainlandsBbox(svg, ['pt', 'pl', 'zz']);
+  // Portugal's mainland padded 5% (1 x 2), Poland padded 5% (2.5 x 2); the Azores speck is dropped.
+  assert.deepEqual(bb, { x: 99, y: 98, width: 352.5 - 99, height: 242 - 98 });
+  assert.equal(computeMainlandsBbox(svg, ['zz']), null);
+});
 
 test('computeMainlandBbox frames the mainland and drops a far-flung territory', () => {
   // Mainland (a big shape) plus a small territory an ocean away (gap > 40).

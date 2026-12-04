@@ -40,7 +40,7 @@ Player play → submit hits `api/v1/daily/result` (SWA-managed Function, Cosmos 
 |---|---|
 | `index.html` + `page.js` | Today's puzzle play surface. Streak, share, finish flow. |
 | `archive.html` + `archive.js` | Archive grid of past puzzles. Scores per tile from `daily.scores` localStorage. |
-| `catalogSource.js` | One-liner shim: `fetchCatalog(name)` returns blob URL + JSON. Same code path in prod and local dev. |
+| `catalogSource.js` | One-liner shim: `fetchCatalog(name)` returns blob URL + JSON. Same code path in prod and local dev. In offline mode (`npm run local-start`, see `offline/README.md`) it reads the committed mocks from `/offline/catalog/` instead. |
 | `playFlow.js`, `finishFlow.js` | Shared game-state machine + result panel. Also used by the author preview pages below. |
 | `scores.js`, `submitted.js`, `streakClient.js` | Per-player persistence (localStorage + Cosmos round-trip for stats). |
 | `statsClient.js`, `statsOverlay.js`, `statsSubmit.js`, `extraStats.js`, `squares.js` | Community-stats fetch + render + submit. |

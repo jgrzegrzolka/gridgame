@@ -1,0 +1,38 @@
+[
+  {
+    "filter": "continent:Asia,colorCount:2",
+    "notes": "Two-colour Asian flags. Mock idea for the offline review page.",
+    "answers": [
+      "af",
+      "bd",
+      "bh",
+      "cn",
+      "ge",
+      "id",
+      "il",
+      "jp",
+      "kg",
+      "kz",
+      "pk",
+      "qa",
+      "sa",
+      "sg",
+      "tr",
+      "vn"
+    ]
+  },
+  {
+    "filter": "continent:North America,motif:star-or-moon",
+    "notes": "Stars across the Caribbean. Mock idea for the offline review page.",
+    "answers": [
+      "ag",
+      "cu",
+      "dm",
+      "gd",
+      "hn",
+      "kn",
+      "pa",
+      "us"
+    ]
+  }
+]

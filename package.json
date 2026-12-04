@@ -11,6 +11,9 @@
     "dev:azurite": "azurite --silent --location ./.azurite --skipApiVersionCheck",
     "dev:api": "cd api && func start",
     "dev:party": "partykit dev",
+    "local-start": "node scripts/local-start.mjs",
+    "verify:offline": "node scripts/verify-offline.mjs",
+    "verify:connectgame": "node scripts/verify-connectgame.mjs",
     "party:deploy": "partykit deploy",
     "build:minify": "node scripts/minify.mjs",
     "history:checksums": "node scripts/history-checksums.mjs"

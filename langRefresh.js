@@ -92,6 +92,9 @@ export function refreshTileNames(doc = document) {
     if (!c) continue;
     const displayName = countryName(c);
     tile.dataset.name = displayName;
+    // The hover bubble (`.hover-tip`, common.css) reads `data-tip`, not
+    // `data-name`; without this it kept showing the old language's name.
+    if (tile.dataset.tip !== undefined) tile.dataset.tip = displayName;
     const img = /** @type {HTMLImageElement | null} */ (tile.querySelector('img'));
     if (img) img.alt = displayName;
   }

@@ -196,3 +196,23 @@ test('seo: no noindex page is also blocked by robots.txt', () => {
   }
   assert.deepEqual(offenders, [], '\n  ' + offenders.join('\n  '));
 });
+
+// The other direction of the noindex rule: a page meant to be found must not
+// tell search engines to drop it (Connect shipped noindex while it was a
+// proof of concept; it is a normal page now).
+test('seo: no indexable page carries a noindex robots meta', () => {
+  /** @type {string[]} */
+  const offenders = [];
+  for (const file of findHtmlFiles(HERE)) {
+    const rel = relPath(file);
+    if (NOINDEX_PAGES.has(rel)) continue;
+    const m = readFileSync(file, 'utf-8').match(/<meta[^>]*name="robots"[^>]*content="([^"]+)"/);
+    if (m && /noindex|nofollow/.test(m[1])) offenders.push(`${rel}: robots meta is "${m[1]}"`);
+  }
+  assert.deepEqual(offenders, [], '\n  ' + offenders.join('\n  '));
+});
+
+test('seo: Connect is a normal, indexable page', () => {
+  assert.ok(!NOINDEX_PAGES.has('connect/index.html'));
+  assert.ok(sitemapLocs().includes(`${SITE_ORIGIN}/connect/`));
+});

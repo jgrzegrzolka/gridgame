@@ -778,3 +778,26 @@
   stroke: #f4c430;
   stroke-opacity: 0.5;
 }
+
+/* Blank map (Connect). `mountFlagMap({ blank: true })` tags the section
+ * `.is-blank`: nothing is drawn except the countries painted with
+ * `paintCountryFlag` (`.is-flagged`: the start, the end and each typed
+ * guess), so the outlines of the countries in between can't give the route
+ * away. `revealBlankMap` drops the class when the round ends and the whole
+ * map comes back.
+ *
+ * `visibility` rather than `display`: a hidden shape keeps its geometry, so
+ * the camera can still frame it (getBBox), and a painted path inside a hidden
+ * country `<g>` can turn itself back on, which `display: none` on the group
+ * would not allow. Hidden shapes also take no pointer events, so hovering the
+ * empty background highlights nothing and shows no country-name tooltip.
+ * `<defs>` stays untouched: it holds the flag `<pattern>`s the painted
+ * countries are filled with. The `.flag-flash` verdict clones (drawn at the
+ * end of a round) are not `.is-flagged` themselves, so they are listed too. */
+#flag-map-section.is-blank > svg > :not(defs) {
+  visibility: hidden;
+}
+#flag-map-section.is-blank > svg .is-flagged,
+#flag-map-section.is-blank > svg .flag-flash {
+  visibility: visible;
+}

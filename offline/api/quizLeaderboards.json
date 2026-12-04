@@ -1,0 +1,138 @@
+[
+  {
+    "deviceId": "offline-fake-player-01",
+    "nickname": "Vexillo",
+    "configKey": "countries:60s",
+    "score": 44,
+    "durationMs": 60000,
+    "hoursAgo": 3
+  },
+  {
+    "deviceId": "offline-fake-player-02",
+    "nickname": "MapaManiak",
+    "configKey": "countries:60s",
+    "score": 39,
+    "durationMs": 60000,
+    "hoursAgo": 20
+  },
+  {
+    "deviceId": "offline-fake-player-03",
+    "nickname": "Ola z Gdańska",
+    "configKey": "countries:60s",
+    "score": 36,
+    "durationMs": 60000,
+    "hoursAgo": 7
+  },
+  {
+    "deviceId": "offline-fake-player-04",
+    "nickname": null,
+    "configKey": "countries:60s",
+    "score": 33,
+    "durationMs": 60000,
+    "hoursAgo": 50
+  },
+  {
+    "deviceId": "offline-fake-player-05",
+    "nickname": "StripeCounter",
+    "configKey": "countries:60s",
+    "score": 31,
+    "durationMs": 60000,
+    "hoursAgo": 96
+  },
+  {
+    "deviceId": "offline-fake-player-06",
+    "nickname": "Kasia",
+    "configKey": "countries:60s",
+    "score": 28,
+    "durationMs": 60000,
+    "hoursAgo": 1
+  },
+  {
+    "deviceId": "offline-fake-player-07",
+    "nickname": "FlagFan42",
+    "configKey": "countries:60s",
+    "score": 25,
+    "durationMs": 60000,
+    "hoursAgo": 130
+  },
+  {
+    "deviceId": "offline-fake-player-08",
+    "nickname": null,
+    "configKey": "countries:60s",
+    "score": 22,
+    "durationMs": 60000,
+    "hoursAgo": 12
+  },
+  {
+    "deviceId": "offline-fake-player-09",
+    "nickname": "Bartek",
+    "configKey": "countries:60s",
+    "score": 19,
+    "durationMs": 60000,
+    "hoursAgo": 70
+  },
+  {
+    "deviceId": "offline-fake-player-10",
+    "nickname": "SlowAndSteady",
+    "configKey": "countries:60s",
+    "score": 14,
+    "durationMs": 60000,
+    "hoursAgo": 150
+  },
+  {
+    "deviceId": "offline-fake-player-11",
+    "nickname": "Tomek",
+    "configKey": "countries:60s",
+    "score": 9,
+    "durationMs": 60000,
+    "hoursAgo": 30
+  },
+  {
+    "deviceId": "offline-fake-player-01",
+    "nickname": "Vexillo",
+    "configKey": "countries:all",
+    "score": 2,
+    "durationMs": 512000,
+    "hoursAgo": 26
+  },
+  {
+    "deviceId": "offline-fake-player-03",
+    "nickname": "Ola z Gdańska",
+    "configKey": "countries:all",
+    "score": 4,
+    "durationMs": 640000,
+    "hoursAgo": 8
+  },
+  {
+    "deviceId": "offline-fake-player-12",
+    "nickname": "Atlas",
+    "configKey": "countries:all",
+    "score": 4,
+    "durationMs": 701000,
+    "hoursAgo": 60
+  },
+  {
+    "deviceId": "offline-fake-player-05",
+    "nickname": "StripeCounter",
+    "configKey": "countries:all",
+    "score": 7,
+    "durationMs": 830000,
+    "hoursAgo": 100
+  },
+  {
+    "deviceId": "offline-fake-player-13",
+    "nickname": null,
+    "configKey": "countries:all",
+    "score": 11,
+    "durationMs": 905000,
+    "hoursAgo": 4
+  },
+  {
+    "deviceId": "offline-fake-player-14",
+    "nickname": "Ania",
+    "configKey": "countries:all",
+    "score": 15,
+    "durationMs": 1120000,
+    "hoursAgo": 140
+  }
+]
