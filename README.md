@@ -62,3 +62,31 @@ On the daily + archive pages a small yellow toolbar appears bottom-left **only w
 Both are no-ops in prod — the hostname gate ensures the toolbar never renders, and the endpoint refuses even if hit directly.
 
 For deeper notes (Azurite trade-offs, why we don't use `@azure/cosmos`, how routes register, etc.) see [CLAUDE.md → "Local development"](CLAUDE.md) and the "API / Azure Functions" section above it.
+
+## Connect: regions
+
+At `/connect/` the player joins two countries over land by typing the countries in between. Before the first guess they can pick a **region** from a row of pills: World, Europe, Asia, Africa, North America, South America.
+
+- **World** (the default) deals any pair joined by land, as the game always did.
+- **Any other region** deals a pair where the start, the end and every country on the shortest route are in that region (continents come from `flags/countries.json`). A pair whose shortest route leaves the region, or ties with one that does, is never dealt. The rules live in `flags/connect.js` (`puzzlePairs` / `randomPuzzle` with `within`) and `connect/regionChoice.js`.
+- **Oceania has no pill.** Its only land border (Papua New Guinea and Indonesia) leads into Asia, so no Oceania puzzle exists. A hand-typed `?region=oceania` plays World.
+- **The choice is in the address** (`/connect/?region=europe`), so Play again keeps it. A picked region is also **remembered** on the device (`localStorage` key `gridgame.connect.lastRegion`): opening `/connect/` without `?region=` plays it again. A `?region=` in the address always wins; with nothing saved, or a saved value that is not a region, it is World.
+- **The region stays in view** once the chooser is gone: the game title reads `Europe · Portugal → Poland`, the result screen has a `Region: Europe` line and the browser tab reads `Europe · Yet Another Quiz: Connect the Countries`. All of it is in English and Polish and follows a language switch mid-game. A World game shows no region anywhere.
+
+### Verify it
+
+```powershell
+npm install                                          # or: npm install --ignore-scripts (see below)
+npm test                                             # unit tests: every possible pair of every region, exhaustively
+npm run verify:connectgame                           # a real headless browser, no Azure needed
+npm run verify:connectgame -- --games-per-region 10  # more games per region (default 3, up to 50)
+```
+
+`verify:connectgame` starts the offline server, plays the game in headless Chromium and stops the server again. Among its checks it clicks every region pill the chooser shows and plays a few games in each, giving each one up. For every game it checks that the start, the end and every country on the shortest route shown on the result screen are in that region, that the route is a real shortest land route, and that the title names the region. It prints one line per region, for example:
+
+```
+  ✔ Region Europe: 3 games, every start, end and shortest-route country in Europe: Denmark → Albania (7), Croatia → Vatican City (4), Poland → Switzerland (3)
+  ✘ Region Asia: game 1 (China → Burundi): end Burundi (bi) is in Africa, not Asia; ...
+```
+
+It also checks the chooser itself (no Oceania pill, Play again keeps the region, Polish names), the remembered region, and the region shown in the title, the result and the tab. Exit code 0 means every check passed, 1 a check failed, 2 it could not run. It needs Chrome, Edge or Playwright's Chromium (`npx playwright-core install chromium`), or a path: `npm run verify:connectgame -- --browser <path>`. The browser games are a random sample; the exhaustive proof over every pair is the unit tests in `flags/connect.test.js` and `connect/regionChoice.test.js`. If `npm install` fails while building `keytar` (a native dependency of the Static Web Apps CLI that needs to download Node headers), `npm install --ignore-scripts` is enough for `npm test`, `npm run typecheck` and both `verify:*` scripts.

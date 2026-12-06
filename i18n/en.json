@@ -66,7 +66,12 @@
     "prompt": "Join these two countries over land. Type the countries in between.",
     "guesses": "Guesses: {n}",
     "yourRoute": "Your route: {n}",
-    "shortestRoute": "Shortest route: {n}"
+    "shortestRoute": "Shortest route: {n}",
+    "region": "Region",
+    "regions": {
+      "world": "World"
+    },
+    "resultRegion": "Region: {name}"
   },
   "nickname": {
     "label": "Nickname",

@@ -29,6 +29,8 @@
     "flagQuiz/statsView.test.js",
     "connect/resultView.js",
     "connect/resultView.test.js",
+    "connect/regionChoice.js",
+    "connect/regionChoice.test.js",
     "common.js",
     "common.test.js",
     "confetti.js",
