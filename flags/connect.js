@@ -12,6 +12,10 @@
  * never an island, never two landmasses with the sea between them, and never
  * two neighbours (that round would be won before the first guess).
  *
+ * A round can be limited to a region (CONNECT_REGIONS): then both ends and
+ * every place on the shortest route are in that region (see puzzlePairs).
+ * World is no limit at all.
+ *
  * Adjacency comes from `flags/landBorders.js`. Everything here takes the graph
  * as a parameter so tests can use tiny hand-made graphs.
  */
@@ -168,6 +172,71 @@ export function connectPool(countries) {
 }
 
 /**
+ * The regions a Connect round can be limited to. 'World' is no limit; the
+ * others are the `continent` values in countries.json. Antarctica is not
+ * offered: nothing there has a land border.
+ *
+ * Oceania is listed because players expect it, but with today's graph it has
+ * no puzzle at all: its only place with a land border is Papua New Guinea,
+ * whose one neighbour is Indonesia (Asia), and it is an island end anyway.
+ * randomPuzzle returns null for it.
+ */
+export const CONNECT_REGIONS = Object.freeze(/** @type {const} */ ([
+  'World',
+  'Europe',
+  'Asia',
+  'Africa',
+  'North America',
+  'South America',
+  'Oceania',
+]));
+
+/** @typedef {typeof CONNECT_REGIONS[number]} ConnectRegion */
+
+/**
+ * The codes of the places in `region`, for puzzlePairs / randomPuzzle's
+ * `within`, or null for 'World' (no limit). Throws on anything that is not in
+ * CONNECT_REGIONS, so a typo can't quietly deal from an empty region.
+ *
+ * @param {Iterable<{ code: string, continent?: string | null }>} countries usually connectPool's output
+ * @param {string} region
+ * @returns {Set<string> | null}
+ */
+export function regionCodes(countries, region) {
+  if (!(/** @type {readonly string[]} */ (CONNECT_REGIONS)).includes(region)) {
+    throw new Error(`Unknown Connect region "${region}"`);
+  }
+  if (region === 'World') return null;
+  /** @type {Set<string>} */
+  const codes = new Set();
+  for (const c of countries) if (c.continent === region) codes.add(c.code);
+  return codes;
+}
+
+/**
+ * Land steps from `start` to every place reachable from it over the whole
+ * graph (the same graph the result screen's shortest route is found in).
+ *
+ * @param {BorderGraph} graph
+ * @param {string} start
+ * @returns {Map<string, number>}
+ */
+function stepsFrom(graph, start) {
+  const steps = new Map([[start, 0]]);
+  const queue = [start];
+  for (let i = 0; i < queue.length; i++) {
+    const here = queue[i];
+    const next = /** @type {number} */ (steps.get(here)) + 1;
+    for (const there of graph[here] || []) {
+      if (steps.has(there)) continue;
+      steps.set(there, next);
+      queue.push(there);
+    }
+  }
+  return steps;
+}
+
+/**
  * @typedef {{ start: string, end: string }} ConnectPuzzle
  */
 
@@ -180,16 +249,51 @@ export function connectPool(countries) {
  *   - a land route joins them running only through places in `codes`, so the
  *     player can always type their way across (excluded places may be on the
  *     route, they just can't be an end);
- *   - they are not neighbours, which would be won before the first guess.
+ *   - they are not neighbours, which would be won before the first guess;
+ *   - with a region (`within`, see regionCodes): both ends are in it, and so
+ *     is every place on every shortest route over the whole graph. "Every"
+ *     matters when routes tie: Bulgaria to Russia is four places through
+ *     Romania and Ukraine but also through Türkiye and Azerbaijan, so it is
+ *     not a Europe puzzle. The result screen's shortest route (findChain with
+ *     no limit) is one of those routes, so it never leaves the region. A pair
+ *     whose shortest route leaves is out even if a longer one stays inside.
  *
  * Order follows `codes`, so the list is stable for a given input.
  *
  * @param {BorderGraph} graph
  * @param {Iterable<string>} codes the places a player can type
  * @param {Iterable<string>} [excluded] places never used as an end (island ends by default)
+ * @param {ReadonlySet<string> | null} [within] the region's places, or null for no limit (World)
  * @returns {ConnectPuzzle[]}
  */
-export function puzzlePairs(graph, codes, excluded = Object.keys(ISLAND_ENDS)) {
+export function puzzlePairs(graph, codes, excluded = Object.keys(ISLAND_ENDS), within = null) {
+  return [...eachPuzzlePair(graph, codes, excluded, within)];
+}
+
+/**
+ * Whether the region (or the whole world, `within` null) has at least one
+ * puzzle. Same rules as puzzlePairs, but stops at the first pair, so the page
+ * can ask it of every region without working out every region's full list.
+ *
+ * @param {BorderGraph} graph
+ * @param {Iterable<string>} codes the places a player can type
+ * @param {ReadonlySet<string> | null} [within] the region's places, or null for the whole world
+ * @returns {boolean}
+ */
+export function hasPuzzle(graph, codes, within = null) {
+  return !eachPuzzlePair(graph, codes, Object.keys(ISLAND_ENDS), within).next().done;
+}
+
+/**
+ * puzzlePairs, one pair at a time.
+ *
+ * @param {BorderGraph} graph
+ * @param {Iterable<string>} codes
+ * @param {Iterable<string>} excluded
+ * @param {ReadonlySet<string> | null} within
+ * @returns {Generator<ConnectPuzzle>}
+ */
+function* eachPuzzlePair(graph, codes, excluded, within) {
   const typeable = new Set(codes);
   const banned = new Set(excluded);
 
@@ -210,22 +314,49 @@ export function puzzlePairs(graph, codes, excluded = Object.keys(ISLAND_ENDS)) {
     }
   }
 
-  const ends = [...typeable].filter((code) => !banned.has(code));
-  /** @type {ConnectPuzzle[]} */
-  const pairs = [];
+  // A route may only use places that are both in the region and typeable.
+  /** @param {string} code */
+  const inRegion = (code) => !within || (within.has(code) && typeable.has(code));
+  const ends = [...typeable].filter((code) => !banned.has(code) && inRegion(code));
+  /** @type {Map<string, Map<string, number>>} */
+  const steps = new Map();
+  /** @param {string} code */
+  const stepsOf = (code) => {
+    let s = steps.get(code);
+    if (!s) steps.set(code, (s = stepsFrom(graph, code)));
+    return s;
+  };
+  /**
+   * Every place on every shortest route is in the region: a place is on one
+   * exactly when its steps from both ends add up to the route's length.
+   * @param {string} start
+   * @param {string} end
+   */
+  const shortestStaysInside = (start, end) => {
+    const fromStart = stepsOf(start);
+    const fromEnd = stepsOf(end);
+    const length = fromStart.get(end);
+    if (length === undefined) return false;
+    for (const [place, n] of fromStart) {
+      if (n + (fromEnd.get(place) ?? Infinity) === length && !inRegion(place)) return false;
+    }
+    return true;
+  };
+
   for (const start of ends) {
     const neighbours = graph[start] || [];
     for (const end of ends) {
       if (end === start || landmass.get(end) !== landmass.get(start) || neighbours.includes(end)) continue;
-      pairs.push({ start, end });
+      if (within && !shortestStaysInside(start, end)) continue;
+      yield { start, end };
     }
   }
-  return pairs;
 }
 
 /**
  * A random puzzle, every qualifying pair (see puzzlePairs) equally likely, or
- * null when there are none.
+ * null when there are none. Pass `within` (regionCodes) to deal only from one
+ * region; null or left out is the whole world.
  *
  * `rand` is injectable so the choice is testable; it must behave like
  * `Math.random` (in `[0, 1)`). The index is clamped anyway, so a stub
@@ -234,10 +365,11 @@ export function puzzlePairs(graph, codes, excluded = Object.keys(ISLAND_ENDS)) {
  * @param {BorderGraph} graph
  * @param {Iterable<string>} codes the places a player can type
  * @param {() => number} [rand]
+ * @param {ReadonlySet<string> | null} [within] the region's places, or null for the whole world
  * @returns {ConnectPuzzle | null}
  */
-export function randomPuzzle(graph, codes, rand = Math.random) {
-  const pairs = puzzlePairs(graph, codes);
+export function randomPuzzle(graph, codes, rand = Math.random, within = null) {
+  const pairs = puzzlePairs(graph, codes, undefined, within);
   if (pairs.length === 0) return null;
   const i = Math.min(pairs.length - 1, Math.max(0, Math.floor(rand() * pairs.length)));
   return pairs[i];

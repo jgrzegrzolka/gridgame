@@ -149,3 +149,108 @@ test('every element connect hides with .hidden really disappears (no class displ
   assert.ok(checked >= 3, `expected to check the hidden elements' classes, checked ${checked}`);
   assert.deepEqual(offenders, []);
 });
+
+// ---- Region chooser -------------------------------------------------------------
+//
+//   REGION
+//   [World] [Europe] [Asia] [Africa] [North America] [South America] [Oceania]
+//
+// findFlag's chooser look (.chooser-section heading over .chooser-pills of
+// .pill buttons, .active on the chosen one). The pair comes from the chosen
+// region; the choice lives in the URL (?region=europe), so Play again, which
+// reloads the page at its own href, keeps it. The pure parts are in
+// connect/regionChoice.js (regionChoice.test.js).
+
+const gameHtml = html.slice(html.indexOf('<section id="game"'), html.indexOf('<dialog id="zoom"'));
+
+test('region markup: a chooser section with a translated heading and a pill row, at the top of the game', () => {
+  const section = gameHtml.match(/<section\b[^>]*\bid="connect-region"[^>]*>/);
+  assert.ok(section, '#connect-region inside #game');
+  assert.match(section[0], /\bclass="chooser-section"/);
+  assert.match(gameHtml, /<h2\b[^>]*data-i18n="connect\.region"[^>]*>Region<\/h2>/);
+  assert.match(gameHtml, /<div\b[^>]*\bclass="chooser-pills"[^>]*\bid="connect-region-pills"|<div\b[^>]*\bid="connect-region-pills"[^>]*\bclass="chooser-pills"/);
+  assert.ok(gameHtml.indexOf('id="connect-region"') < gameHtml.indexOf('class="find-header"'), 'chosen before the pair is shown');
+});
+
+test('connect page deals the pair from the region in the URL, else the saved one', () => {
+  const imports = (src.match(/import \{([^}]*)\} from '\.\/regionChoice\.js'/) || [, ''])[1];
+  for (const name of ['resolveRegion', 'getSavedRegion', 'saveRegion', 'dealPuzzle', 'regionHref', 'regionPills']) {
+    assert.match(imports, new RegExp(`\\b${name}\\b`), name);
+  }
+  assert.match(src, /resolveRegion\(window\.location\.search, getSavedRegion\(window\.localStorage\)\)/);
+  assert.doesNotMatch(src, /regionFromSearch\(/, 'the address alone no longer decides');
+  assert.match(src, /dealPuzzle\(\{[^}]*graph: LAND_BORDERS[^}]*\}\)/);
+  assert.doesNotMatch(src, /randomPuzzle\(/, 'every deal goes through dealPuzzle');
+});
+
+test('connect page: Play again keeps the region (its href carries ?region=)', () => {
+  assert.match(src, /link\.href = regionHref\(window\.location\.pathname, region\)/);
+  assert.doesNotMatch(src, /link\.href = window\.location\.pathname;/);
+});
+
+test('connect page: region pills are findFlag .pill buttons; the chosen one is .active; none is ever disabled', () => {
+  const body = functionBody('renderRegionPills');
+  assert.match(body, /regionPills\(\{/);
+  assert.match(body, /className = 'pill'/);
+  assert.match(body, /classList\.toggle\('active', pill\.active\)/);
+  assert.match(body, /setAttribute\('aria-pressed', String\(pill\.active\)\)/);
+  assert.doesNotMatch(body, /\.disabled\b|\.title\b|pill\.note/, 'regions without a puzzle are left out instead');
+});
+
+test('connect page: picking a pill saves the region, then loads it', () => {
+  const body = functionBody('renderRegionPills');
+  assert.match(body, /saveRegion\(window\.localStorage, pill\.region\);[\s\S]{0,80}window\.location\.href = pill\.href/);
+});
+
+test('connect page: the region can only be changed before the first guess', () => {
+  const onPick = src.slice(src.indexOf('onPick: (country) => {'), src.indexOf('},\n      });', src.indexOf('onPick: (country) => {')));
+  assert.match(onPick, /countryInput\.clear\(\);[\s\S]*regionEl\.hidden = true;/);
+  assert.match(functionBody('finish'), /regionEl\.hidden = true;/);
+});
+
+test('connect page re-labels the region pills on a language switch', () => {
+  const onLang = src.slice(src.indexOf("addEventListener('langchanged'"), src.indexOf('});', src.indexOf("addEventListener('langchanged'")));
+  assert.match(onLang, /renderRegionPills\(\);/);
+});
+
+test('no disabled-pill styling is left behind (nothing disables a pill any more)', () => {
+  const common = readFileSync(new URL('../common.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(common, /\.pill:disabled/);
+});
+
+// ---- The region on show --------------------------------------------------------
+//
+//   Europe · Portugal → Poland        (game title; a World game has no prefix)
+//   REGION: EUROPE                    (result screen, World: hidden)
+//   Europe · Yet Another Quiz: ...    (browser tab)
+
+test('result markup: a region line leads the result, hidden until page.js fills it, no data-i18n', () => {
+  const first = resultHtml.slice(resultHtml.indexOf('>') + 1).match(/<(\w+)\b[^>]*>/);
+  assert.ok(first);
+  assert.match(first[0], /^<p\b[^>]*\bid="connect-result-region"/, 'the first element of #result');
+  assert.match(first[0], /\bclass="result-section-title"/);
+  assert.match(first[0], /\bhidden\b/);
+  assert.doesNotMatch(first[0], /data-i18n/, 'it carries the region name, so bootI18n must not overwrite it');
+});
+
+test('connect page: the game title and the tab title come from gameTitle / tabTitle', () => {
+  const body = functionBody('renderText');
+  assert.match(body, /titleEl\.textContent = gameTitle\(region, nameOf\(state\.start\), nameOf\(state\.end\), t\);/);
+  assert.match(body, /document\.title = tabTitle\(region, t\);/);
+  assert.doesNotMatch(src, /titleEl\.textContent = `/, 'the old hand-built title');
+});
+
+test('connect page: the result screen names the region (hidden for World)', () => {
+  const body = functionBody('renderResult');
+  assert.match(body, /resultRegionEl\.textContent = resultRegionText\(region, t\);/);
+  assert.match(body, /resultRegionEl\.hidden = !resultRegionEl\.textContent;/);
+  assert.match(src, /const resultRegionEl = document\.getElementById\('connect-result-region'\);/);
+});
+
+test('connect page: a language switch re-renders the titles after bootI18n resets the tab title', () => {
+  // reloadI18n re-applies <title data-i18n> and only then fires langchanged,
+  // so renderText in the handler has the last word on the tab title.
+  const onLang = src.slice(src.indexOf("addEventListener('langchanged'"), src.indexOf('});', src.indexOf("addEventListener('langchanged'")));
+  assert.match(onLang, /renderText\(\);/);
+  assert.match(onLang, /renderResult\(\);/);
+});

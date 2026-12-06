@@ -72,6 +72,14 @@
 
     <section id="game">
       <h1 class="sr-only" data-i18n="connect.heading">Connect the countries</h1>
+      <!-- Region chooser: findFlag's chooser look (a section heading over a
+           row of pills). page.js fills the pills (World, Europe, ...) and
+           hides the section after the first guess; picking one reloads the
+           page at ?region=<slug> with a pair from that region. -->
+      <section class="chooser-section" id="connect-region">
+        <h2 data-i18n="connect.region">Region</h2>
+        <div class="chooser-pills" id="connect-region-pills"></div>
+      </section>
       <header class="find-header">
         <span class="find-cat" id="connect-title"></span>
         <span class="find-count" id="connect-count"></span>
@@ -111,7 +119,10 @@
            the start to the end. page.js writes the headings (they carry the
            count, so no data-i18n). Your route is win only: after a give-up
            there is none, its heading stays hidden and the shortest route
-           moves up. -->
+           moves up. The region line above them ("Region: Europe") is
+           filled by page.js too (it carries the name) and stays hidden in a
+           World game. -->
+      <p class="result-section-title" id="connect-result-region" hidden></p>
       <h2 class="result-section-title" id="connect-your-title" hidden></h2>
       <ul class="find-result-found" id="connect-your-route"></ul>
       <h2 class="result-section-title" id="connect-shortest-title"></h2>

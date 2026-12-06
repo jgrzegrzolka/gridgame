@@ -4,8 +4,18 @@
  * DOM glue only. The rules (what counts as connected, the shortest route) are
  * in flags/connect.js, the adjacency in flags/landBorders.js, the text box in
  * flags/countryInput.js and the flag tiles in flags/flagTile.js, all tested.
- * Each page load plays a random pair joined by land (randomPuzzle), so Play
- * again, which reloads the page, deals a new one.
+ * Each page load plays a random pair joined by land, so Play again, which
+ * reloads the page, deals a new one.
+ *
+ * Before the first guess the player can pick a region (World, Europe, ...):
+ * the pair and its shortest route then stay inside it. The choice is the
+ * `?region=` URL parameter, and a pick is also saved on the device, so
+ * opening /connect/ with no `?region=` plays the region picked last time
+ * (World if none). Play again links to the same region. Once the chooser is
+ * gone the region stays in view: it leads the game title ("Europe · Portugal
+ * → Poland") and the browser tab title, and the result screen has a
+ * "Region: Europe" line. A World game shows none of that. The rules are in
+ * connect/regionChoice.js.
  *
  * The result screen shows two routes, each as flags from the start to the
  * end with its length: the player's own (win only) and the shortest one
@@ -21,7 +31,7 @@
 
 import { loadCountries } from '../flags/group.js';
 import { LAND_BORDERS } from '../flags/landBorders.js';
-import { randomPuzzle, createConnectState, applyConnectGuess, findChain, connectPool, resultRoutes } from '../flags/connect.js';
+import { createConnectState, applyConnectGuess, findChain, connectPool, resultRoutes } from '../flags/connect.js';
 import { wireCountryInput } from '../flags/countryInput.js';
 import { createFlagTile } from '../flags/flagTile.js';
 import { wireFlagZoomBackdropClose } from '../flags/flagZoom.js';
@@ -31,6 +41,7 @@ import { t, countryName, withLocalizedAliases, autoRelocalize } from '../i18n.js
 import { refreshTileNames } from '../langRefresh.js';
 import { runCelebration } from '../confetti.js';
 import { renderRoute } from './resultView.js';
+import { resolveRegion, getSavedRegion, saveRegion, regionHref, dealPuzzle, regionPills, gameTitle, tabTitle, resultRegionText } from './regionChoice.js';
 
 const SVG_BASE = '../flags/svg/';
 const MAP_URL = '../flagQuiz/worldMap.svg';
@@ -44,18 +55,15 @@ export function bootConnect() {
   const playDockEl = document.getElementById('connect-play-dock');
   const mapEl = document.getElementById('flag-map-section');
   const resultEl = document.getElementById('result');
+  const resultRegionEl = document.getElementById('connect-result-region');
   const yourTitleEl = document.getElementById('connect-your-title');
   const yourRouteEl = document.getElementById('connect-your-route');
   const shortestTitleEl = document.getElementById('connect-shortest-title');
   const shortestRouteEl = document.getElementById('connect-route');
+  const regionEl = document.getElementById('connect-region');
+  const regionPillsEl = document.getElementById('connect-region-pills');
   const zoom = /** @type {HTMLDialogElement} */ (document.getElementById('zoom'));
   wireFlagZoomBackdropClose(zoom);
-
-  // Play again = load the page afresh, as flagQuiz and the daily do.
-  for (const id of ['play-again', 'play-again-inline']) {
-    const link = /** @type {HTMLAnchorElement | null} */ (document.getElementById(id));
-    if (link) link.href = window.location.pathname;
-  }
 
   return fetch('../flags/countries.json')
     .then((r) => r.json())
@@ -63,7 +71,19 @@ export function bootConnect() {
       const pool = withLocalizedAliases(connectPool(loadCountries(raw)));
       autoRelocalize(pool); // keeps search aliases in the active language
       const byCode = new Map(pool.map((c) => [c.code, c]));
-      const state = createConnectState(randomPuzzle(LAND_BORDERS, pool.map((c) => c.code)));
+      // The region in the address, else the one picked last time, else World.
+      // dealt.region is the one actually played (a region without a puzzle,
+      // i.e. a hand-typed ?region=oceania, falls back to World).
+      const dealt = dealPuzzle({ graph: LAND_BORDERS, pool, region: resolveRegion(window.location.search, getSavedRegion(window.localStorage)) });
+      const region = dealt.region;
+      const state = createConnectState(dealt.puzzle);
+
+      // Play again = load the page afresh, as flagQuiz and the daily do, in
+      // the same region.
+      for (const id of ['play-again', 'play-again-inline']) {
+        const link = /** @type {HTMLAnchorElement | null} */ (document.getElementById(id));
+        if (link) link.href = regionHref(window.location.pathname, region);
+      }
       const shortest = findChain(LAND_BORDERS, state.start, state.end);
       let finished = false;
 
@@ -109,16 +129,46 @@ export function bootConnect() {
         frame([state.start, state.end], 0);
       });
 
+      // ---- Region ------------------------------------------------------------
+
+      /**
+       * One findFlag-style pill per playable region, the one being played
+       * .active. Picking one saves it (the next bare /connect/ plays it) and,
+       * if it's another region, reloads the page there. Rebuilt on a language
+       * switch for the new labels.
+       */
+      function renderRegionPills() {
+        const buttons = regionPills({ graph: LAND_BORDERS, pool, current: region, pathname: window.location.pathname, translate: t }).map((pill) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'pill';
+          btn.textContent = pill.label;
+          btn.classList.toggle('active', pill.active);
+          btn.setAttribute('aria-pressed', String(pill.active));
+          btn.addEventListener('click', () => {
+            saveRegion(window.localStorage, pill.region);
+            if (!pill.active) window.location.href = pill.href;
+          });
+          return btn;
+        });
+        regionPillsEl.replaceChildren(...buttons);
+      }
+
       // ---- Text --------------------------------------------------------------
 
       function renderText() {
-        titleEl.textContent = `${nameOf(state.start)} → ${nameOf(state.end)}`;
+        titleEl.textContent = gameTitle(region, nameOf(state.start), nameOf(state.end), t);
+        // bootI18n / a language switch set the tab from <title data-i18n>;
+        // this runs after both, so the region-led title is the one that stays.
+        document.title = tabTitle(region, t);
         countEl.textContent = t('connect.guesses', 'Guesses: {n}').replace('{n}', String(state.guesses.length));
       }
 
       /** Both result routes, flags from the start to the end, each headed by its length. */
       function renderResult() {
         if (!finished) return;
+        resultRegionEl.textContent = resultRegionText(region, t);
+        resultRegionEl.hidden = !resultRegionEl.textContent;
         const { yours, shortest } = resultRoutes(LAND_BORDERS, state);
         renderRoute({ title: yourTitleEl, list: yourRouteEl, route: yours, tileFor, label: t('connect.yourRoute', 'Your route: {n}') });
         renderRoute({ title: shortestTitleEl, list: shortestRouteEl, route: shortest, tileFor, label: t('connect.shortestRoute', 'Shortest route: {n}') });
@@ -141,6 +191,9 @@ export function bootConnect() {
           guessesEl.insertBefore(tileFor(country.code), guessesEl.firstChild);
           showFlag(country.code);
           renderText();
+          // The region is picked before the game: once it's under way, the
+          // choice goes away (switching would throw the round away).
+          regionEl.hidden = true;
           if (chain) finish(chain, true);
           else frame([state.start, state.end, country.code]);
         },
@@ -165,6 +218,7 @@ export function bootConnect() {
         frame(route);
         inputWrapEl.hidden = true;
         playDockEl.hidden = true;
+        regionEl.hidden = true;
         // A win shows the player's route instead of the row of typed flags;
         // after a give-up that row is all they have, so it stays.
         guessesEl.hidden = won;
@@ -182,11 +236,13 @@ export function bootConnect() {
       // from t() / countryName(), the tiles re-translate through refreshTileNames.
       document.addEventListener('langchanged', () => {
         renderText();
+        renderRegionPills();
         renderResult();
         refreshTileNames();
         countryInput.refresh();
       });
 
+      renderRegionPills();
       renderText();
       if (!('ontouchstart' in window)) inputEl.focus();
     });

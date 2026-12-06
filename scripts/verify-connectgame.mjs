@@ -4,6 +4,7 @@
  *
  *   npm run verify:connectgame
  *   npm run verify:connectgame -- --browser /path/to/chrome     (optional)
+ *   npm run verify:connectgame -- --games-per-region 10         (optional, default 3)
  *   VERIFY_CONNECTGAME_BROWSER=/path/to/chrome npm run verify:connectgame
  *
  * What it checks:
@@ -18,6 +19,29 @@
  *      "Shortest route: N", each a row of flags from the start to the end, with
  *      the whole map back; giving up on the next game shows only the shortest
  *      route and keeps the typed flags.
+ *   5. the region chooser: the first load plays World with a pill for every
+ *      region that has a puzzle (no Oceania pill; a hand-typed
+ *      ?region=oceania plays World); picking Europe deals a European pair and
+ *      both Play again links keep Europe; the chooser goes away after the
+ *      first guess; a Polish page shows the Polish region names;
+ *   6. the last region is remembered: after picking Europe, a bare /connect/
+ *      plays Europe (and Play again keeps it); a ?region=asia link wins over
+ *      the saved Europe without replacing it; picking World saves World; an
+ *      invalid saved value plays World;
+ *   7. the region stays on show: a Europe round's title reads
+ *      "Europe · <start> → <end>" and its tab "Europe · <page title>", through
+ *      a guess and onto the result, which adds a "Region: Europe" line;
+ *      switching to Polish mid-round turns all three into "Europa"; a World
+ *      round shows no region anywhere;
+ *   8. every region, game by game: for each region the chooser shows (World,
+ *      Europe, Asia, Africa, North America, South America) it clicks the pill
+ *      and plays --games-per-region games (Play again between them), giving
+ *      up each one. For every game the start, the end and every country on the
+ *      shortest route the result screen shows must be in that region
+ *      (continents straight from flags/countries.json), the route must be a
+ *      real land route from the start to the end, of the shortest length, and
+ *      the title must name the region (no region for World). One line per
+ *      region; a country outside it is named with its continent.
  *   Plus: no uncaught page error or console error anywhere along the way.
  *
  * It starts the offline server itself (the real `npm run local-start` CLI on a
@@ -36,12 +60,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 
 import { browserCandidates, startServerProcess } from './verify-offline.mjs';
-import { connectPool, findChain, puzzlePairs } from '../flags/connect.js';
+import { connectPool, findChain, puzzlePairs, regionCodes } from '../flags/connect.js';
 import { LAND_BORDERS } from '../flags/landBorders.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 /** Games dealt in a row for the randomness check. */
 const GAMES = 6;
+/** Games played in every region by check 8, unless --games-per-region says otherwise. */
+const GAMES_PER_REGION = 3;
 const READY_TIMEOUT_MS = 20_000;
 /** A far-off island: never an end, never on a route, so typing it only adds it to the map (Japan). */
 const OFF_ROUTE_GUESS = 'jp';
@@ -53,21 +79,27 @@ const OFF_ROUTE_GUESS = 'jp';
 /**
  * @param {string[]} argv
  * @param {Record<string, string | undefined>} env
- * @returns {{ browserPath: string | null }}
+ * @returns {{ browserPath: string | null, gamesPerRegion: number }}
  */
 export function parseArgs(argv, env) {
   let browserPath = env.VERIFY_CONNECTGAME_BROWSER || null;
+  let gamesPerRegion = GAMES_PER_REGION;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--browser' || arg.startsWith('--browser=')) {
       const value = arg === '--browser' ? argv[++i] : arg.slice('--browser='.length);
       if (!value) throw new Error('--browser needs a path to a Chromium-based browser executable');
       browserPath = value;
+    } else if (arg === '--games-per-region' || arg.startsWith('--games-per-region=')) {
+      const value = arg === '--games-per-region' ? argv[++i] : arg.slice('--games-per-region='.length);
+      const n = Number(value);
+      if (!value || !Number.isInteger(n) || n < 1 || n > 50) throw new Error('--games-per-region needs a whole number from 1 to 50');
+      gamesPerRegion = n;
     } else {
-      throw new Error(`Unknown option: ${arg}  (supported: --browser <path>)`);
+      throw new Error(`Unknown option: ${arg}  (supported: --browser <path>, --games-per-region <n>)`);
     }
   }
-  return { browserPath };
+  return { browserPath, gamesPerRegion };
 }
 
 // =============================================================================
@@ -286,6 +318,296 @@ export function judgeGiveUpResult(seen, want) {
     : { ok: true, detail: `no "Your route"; "${wantShortTitle}" ${route(seen.shortest)}; typed flags kept; whole map back` };
 }
 
+/**
+ * @typedef {{ url: string, active: string[], start: string | null, end: string | null }} RegionGame
+ *   one dealt game: the address (path + query), the pill text(s) marked
+ *   active, and the pair as country codes
+ * @typedef {{
+ *   first: { labels: string[], active: string[], visible: boolean },
+ *   oceania: RegionGame & { labels: string[] },
+ *   games: RegionGame[],
+ *   visibleAfterGuess: boolean,
+ *   polish: { labels: string[], active: string[] },
+ * }} RegionSeen
+ *   `labels` / `active` are pill texts as shown; `first` is a fresh device's
+ *   first load, `oceania` a hand-typed ?region=oceania, `games` the rounds
+ *   after picking the region (the pick, then Play again).
+ * @typedef {(region: string, start: string, end: string) => boolean} IsRegionPuzzle
+ */
+
+const listOf = (/** @type {string[]} */ xs) => xs.join(', ') || 'none';
+
+/**
+ * Problems with one dealt game: its active pill and whether its pair belongs to `region`.
+ *
+ * @param {string} name
+ * @param {RegionGame} g
+ * @param {string} region
+ * @param {string} label the region's pill text
+ * @param {IsRegionPuzzle} isValid
+ * @returns {string[]}
+ */
+function gameProblems(name, g, region, label, isValid) {
+  const problems = [];
+  if (listOf(g.active) !== label) problems.push(`${name}: active pill ${listOf(g.active)}, expected ${label}`);
+  if (!g.start || !g.end || !isValid(region, g.start, g.end)) problems.push(`${name}: ${g.start} → ${g.end} is not a ${region} puzzle`);
+  return problems;
+}
+
+/**
+ * @param {RegionSeen} seen
+ * @param {{ region: string, slug: string, en: string[], pl: string[], isValid: IsRegionPuzzle }} want
+ *   `en` / `pl`: the pill text of every region that should have a pill, in
+ *   order, World first (Oceania has none)
+ * @returns {Verdict}
+ */
+export function judgeRegionChoice(seen, want) {
+  const problems = [];
+  const label = want.en[want.en.indexOf(want.region)];
+  const plLabel = want.pl[want.en.indexOf(want.region)];
+  const world = want.en[0];
+  if (listOf(seen.first.labels) !== listOf(want.en)) problems.push(`pills read ${listOf(seen.first.labels)}, expected ${listOf(want.en)}`);
+  if (listOf(seen.first.active) !== world) problems.push(`World is not chosen on first load (active: ${listOf(seen.first.active)})`);
+  if (!seen.first.visible) problems.push('the region chooser is not shown before the first guess');
+  if (listOf(seen.oceania.labels) !== listOf(want.en)) problems.push(`?region=oceania: pills read ${listOf(seen.oceania.labels)}, expected ${listOf(want.en)}`);
+  problems.push(...gameProblems('?region=oceania', seen.oceania, 'World', world, want.isValid));
+  if (seen.games.length < 2) problems.push(`only ${seen.games.length} game(s) in ${want.region}`);
+  seen.games.forEach((g, i) => {
+    if (!g.url.includes(`region=${want.slug}`)) problems.push(`game ${i + 1}: url ${g.url} lost the region`);
+    problems.push(...gameProblems(`game ${i + 1}`, g, want.region, label, want.isValid));
+  });
+  if (seen.visibleAfterGuess) problems.push('the region chooser is still shown after a guess');
+  if (listOf(seen.polish.labels) !== listOf(want.pl)) problems.push(`Polish pills read ${listOf(seen.polish.labels)}, expected ${listOf(want.pl)}`);
+  if (listOf(seen.polish.active) !== plLabel) problems.push(`Polish page: active pill ${listOf(seen.polish.active)}, expected ${plLabel}`);
+  const pairs = seen.games.map((g) => `${g.start} → ${g.end}`).join(', ');
+  return problems.length
+    ? { ok: false, detail: problems.join('; ') }
+    : { ok: true, detail: `World by default, no Oceania pill (?region=oceania played ${seen.oceania.start} → ${seen.oceania.end}); ${want.region}: ${pairs} (kept through both Play again links); hidden after a guess; Polish: ${listOf(seen.polish.labels)}` };
+}
+
+/**
+ * @typedef {{
+ *   remembered: RegionGame,
+ *   playAgain: RegionGame,
+ *   urlWins: RegionGame,
+ *   stillSaved: RegionGame,
+ *   worldPicked: RegionGame,
+ *   invalidSaved: RegionGame,
+ * }} MemorySeen
+ *   after picking `saved`: a bare /connect/ (`remembered`), its Play again, a
+ *   ?region=<other> link, a bare /connect/ again (`stillSaved`); then after
+ *   picking World, a bare /connect/ (`worldPicked`); then with an invalid
+ *   value in storage, a bare /connect/ (`invalidSaved`).
+ */
+
+/**
+ * @param {MemorySeen} seen
+ * @param {{ saved: string, other: string, label: (region: string) => string, isValid: IsRegionPuzzle }} want
+ * @returns {Verdict}
+ */
+export function judgeRegionMemory(seen, want) {
+  const { saved, other, label, isValid } = want;
+  const problems = [
+    ...gameProblems(`saved ${saved}, bare /connect/`, seen.remembered, saved, label(saved), isValid),
+    ...gameProblems('its Play again', seen.playAgain, saved, label(saved), isValid),
+    ...gameProblems(`?region=${other.toLowerCase()} with ${saved} saved`, seen.urlWins, other, label(other), isValid),
+    ...gameProblems(`bare /connect/ after the ?region=${other.toLowerCase()} link`, seen.stillSaved, saved, label(saved), isValid),
+    ...gameProblems('World picked', seen.worldPicked, 'World', label('World'), isValid),
+    ...gameProblems('invalid saved value', seen.invalidSaved, 'World', label('World'), isValid),
+  ];
+  if (!seen.playAgain.url.includes('region=')) problems.push(`its Play again: url ${seen.playAgain.url} lost the region`);
+  const pair = (/** @type {RegionGame} */ g) => `${g.start} → ${g.end}`;
+  return problems.length
+    ? { ok: false, detail: problems.join('; ') }
+    : {
+      ok: true,
+      detail: `bare /connect/ played the saved ${saved} (${pair(seen.remembered)}, Play again ${pair(seen.playAgain)}); `
+        + `?region=${other.toLowerCase()} won (${pair(seen.urlWins)}) and ${saved} stayed saved (${pair(seen.stillSaved)}); `
+        + `after picking World: World (${pair(seen.worldPicked)}); invalid saved value: World (${pair(seen.invalidSaved)})`,
+    };
+}
+
+/**
+ * Split a game title into its region (null in a World game) and its pair.
+ * "Europe · Portugal → Poland" → { region: 'Europe', start: 'Portugal', end: 'Poland' }.
+ *
+ * @param {string} title
+ * @returns {{ region: string | null, start: string | null, end: string | null }}
+ */
+export function parseGameTitle(title) {
+  const at = title.indexOf(' · ');
+  const region = at >= 0 ? title.slice(0, at) : null;
+  const pair = at >= 0 ? title.slice(at + 3) : title;
+  const [start, end] = pair.split(' → ');
+  return { region, start: start || null, end: end ?? null };
+}
+
+/**
+ * @typedef {{ title: string, tab: string }} TitlesSeen  the game title and the browser tab title
+ * @typedef {TitlesSeen & { region: string, regionVisible: boolean }} ResultTitlesSeen  plus the result's region line
+ * @typedef {{
+ *   playing: TitlesSeen,
+ *   polishPlaying: TitlesSeen,
+ *   polishResult: ResultTitlesSeen,
+ *   englishResult: ResultTitlesSeen,
+ *   world: TitlesSeen,
+ *   worldResult: ResultTitlesSeen,
+ * }} ShownSeen
+ *   a regional round in English after a guess, the same round switched to
+ *   Polish, its result (given up) in Polish and switched back to English;
+ *   then a World round and its result
+ * @typedef {{ region: string, app: string, result: string }} ShownLang
+ *   in one language: the region's name, the page title, the result line
+ */
+
+/**
+ * @param {ShownSeen} seen
+ * @param {{ en: ShownLang, pl: ShownLang }} want
+ * @returns {Verdict}
+ */
+export function judgeRegionShown(seen, want) {
+  const problems = [];
+  /** @param {string} name @param {TitlesSeen} got @param {ShownLang} lang */
+  const titles = (name, got, lang) => {
+    const parsed = parseGameTitle(got.title);
+    if (parsed.region !== lang.region || !parsed.start || !parsed.end) {
+      problems.push(`${name}: title "${got.title}", expected "${lang.region} · <start> → <end>"`);
+    }
+    const tab = `${lang.region} · ${lang.app}`;
+    if (got.tab !== tab) problems.push(`${name}: tab title "${got.tab}", expected "${tab}"`);
+  };
+  /** @param {string} name @param {ResultTitlesSeen} got @param {ShownLang} lang */
+  const resultLine = (name, got, lang) => {
+    if (!got.regionVisible) problems.push(`${name}: region line hidden, expected "${lang.result}"`);
+    else if (got.region !== lang.result) problems.push(`${name}: region line "${got.region}", expected "${lang.result}"`);
+  };
+  titles('during the round', seen.playing, want.en);
+  titles('after switching to Polish', seen.polishPlaying, want.pl);
+  titles('Polish result', seen.polishResult, want.pl);
+  resultLine('Polish result', seen.polishResult, want.pl);
+  titles('English result', seen.englishResult, want.en);
+  resultLine('English result', seen.englishResult, want.en);
+  for (const [name, got] of /** @type {const} */ ([['World game', seen.world], ['World result', seen.worldResult]])) {
+    const parsed = parseGameTitle(got.title);
+    if (parsed.region !== null || !parsed.start || !parsed.end) problems.push(`${name}: title "${got.title}" carries a region`);
+    if (got.tab !== want.en.app) problems.push(`${name}: tab title "${got.tab}", expected "${want.en.app}"`);
+  }
+  if (seen.worldResult.regionVisible) problems.push(`World result: shows a region line "${seen.worldResult.region}"`);
+  return problems.length
+    ? { ok: false, detail: problems.join('; ') }
+    : {
+      ok: true,
+      detail: `"${seen.playing.title}" / tab "${seen.playing.tab}"; in Polish "${seen.polishPlaying.title}" / "${seen.polishPlaying.tab}"; `
+        + `result "${seen.polishResult.region}", back in English "${seen.englishResult.region}"; World: "${seen.world.title}" / "${seen.world.tab}", no region line`,
+    };
+}
+
+/**
+ * @typedef {{
+ *   title: string,
+ *   titleRegion: string | null,
+ *   start: string | null,
+ *   end: string | null,
+ *   route: Array<string | null>,
+ * }} RegionGamePlayed
+ *   one game of check 8: its title and the region the title names (null:
+ *   none), the ends as codes, and the shortest route the result screen showed
+ *   as codes, start to end (null: a flag that could not be read)
+ */
+
+/**
+ * Fewest countries on a land route from `start` to `end` (both counted), or
+ * null when none. Written here rather than borrowed from flags/connect.js, so
+ * the check does not trust the code it checks.
+ *
+ * @param {Readonly<Record<string, readonly string[]>>} graph
+ * @param {string} start
+ * @param {string} end
+ * @returns {number | null}
+ */
+function shortestLength(graph, start, end) {
+  const steps = new Map([[start, 1]]);
+  const queue = [start];
+  for (let i = 0; i < queue.length; i++) {
+    if (queue[i] === end) return /** @type {number} */ (steps.get(end));
+    for (const next of graph[queue[i]] || []) {
+      if (steps.has(next)) continue;
+      steps.set(next, /** @type {number} */ (steps.get(queue[i])) + 1);
+      queue.push(next);
+    }
+  }
+  return null;
+}
+
+/**
+ * Check 8, one region: every game's start, end and shortest-route countries
+ * are in `region` (World: anywhere), the route is a real shortest land route
+ * from the start to the end, and the title names the region (World: none).
+ *
+ * @param {string} region 'World' or a continent as countries.json spells it
+ * @param {RegionGamePlayed[]} games
+ * @param {{
+ *   label: string | null,
+ *   minGames: number,
+ *   graph: Readonly<Record<string, readonly string[]>>,
+ *   continentOf: (code: string) => string | null | undefined,
+ *   nameOf: (code: string) => string,
+ * }} want  `label`: the region name the title should lead with (null for World)
+ * @returns {Verdict}
+ */
+export function judgeRegionGames(region, games, want) {
+  const { label, minGames, graph, continentOf, nameOf } = want;
+  const problems = [];
+  if (games.length < minGames) problems.push(`only ${games.length} game(s) played, expected ${minGames}`);
+  /** @type {string[]} */
+  const summaries = [];
+  games.forEach((g, i) => {
+    if (!g.start || !g.end) {
+      problems.push(`game ${i + 1}: could not read the countries in "${g.title}"`);
+      return;
+    }
+    const { start, end } = g;
+    const who = (/** @type {string} */ c) => `${nameOf(c)} (${c})`;
+    const game = `game ${i + 1} (${nameOf(start)} → ${nameOf(end)})`;
+    if (label === null && g.titleRegion !== null) problems.push(`${game}: the title names ${g.titleRegion}, expected no region`);
+    if (label !== null && g.titleRegion === null) problems.push(`${game}: the title does not name ${label}`);
+    if (label !== null && g.titleRegion !== null && g.titleRegion !== label) problems.push(`${game}: the title names ${g.titleRegion}, not ${label}`);
+
+    /** @param {string} code @param {string} role */
+    const inRegion = (code, role) => {
+      const continent = continentOf(code);
+      if (continent !== region) problems.push(`${game}: ${role}${who(code)}${role ? '' : ' on the shortest route'} is in ${continent ?? 'no known continent'}, not ${region}`);
+    };
+    if (region !== 'World') {
+      inRegion(start, 'start ');
+      inRegion(end, 'end ');
+    }
+
+    const route = g.route;
+    if (route.length === 0) {
+      problems.push(`${game}: no shortest route on the result screen`);
+      return;
+    }
+    if (route.some((c) => !c)) {
+      problems.push(`${game}: could not read every flag of the shortest route`);
+      return;
+    }
+    const codes = /** @type {string[]} */ (route);
+    if (codes[0] !== start) problems.push(`${game}: the route starts at ${nameOf(codes[0])}, not ${nameOf(start)}`);
+    if (codes[codes.length - 1] !== end) problems.push(`${game}: the route ends at ${nameOf(codes[codes.length - 1])}, not ${nameOf(end)}`);
+    for (let k = 1; k < codes.length; k++) {
+      if (!(graph[codes[k - 1]] || []).includes(codes[k])) problems.push(`${game}: ${nameOf(codes[k - 1])} and ${nameOf(codes[k])} do not share a land border`);
+    }
+    const fewest = shortestLength(graph, start, end);
+    if (fewest !== null && codes.length !== fewest) problems.push(`${game}: the route has ${codes.length} countries, the shortest has ${fewest}`);
+    if (region !== 'World') for (const c of codes.slice(1, -1)) inRegion(c, '');
+    summaries.push(`${nameOf(start)} → ${nameOf(end)} (${codes.length})`);
+  });
+  if (problems.length) return { ok: false, detail: problems.join('; ') };
+  const what = region === 'World' ? 'all joined by land' : `every start, end and shortest-route country in ${region}`;
+  return { ok: true, detail: `${games.length} games, ${what}: ${summaries.join(', ')}` };
+}
+
 // =============================================================================
 // Report
 // =============================================================================
@@ -348,9 +670,10 @@ function countryNames(root) {
  * @param {string} origin
  * @param {string} root
  * @param {(line: string) => void} log
+ * @param {number} [gamesPerRegion] games per region in check 8
  * @returns {Promise<{ checks: ConnectResults['checks'], errors: string[] }>}
  */
-async function playConnect(browser, origin, root, log) {
+async function playConnect(browser, origin, root, log, gamesPerRegion = GAMES_PER_REGION) {
   const { pool, nameOf, codeOf } = countryNames(root);
   const valid = new Set(puzzlePairs(LAND_BORDERS, pool.map((/** @type {{ code: string }} */ c) => c.code)).map((p) => `${p.start}>${p.end}`));
   const names = (/** @type {string[]} */ codes) => codes.map((c) => nameOf.get(c) ?? c);
@@ -371,8 +694,8 @@ async function playConnect(browser, origin, root, log) {
     await page.waitForSelector('#flag-map-section > svg', { timeout: READY_TIMEOUT_MS });
     await page.waitForTimeout(400); // flags painted
     const title = (await page.textContent('#connect-title') || '').trim();
-    const [a, b] = title.split(' → ');
-    return { title, start: codeOf.get(a) ?? null, end: codeOf.get(b) ?? null };
+    const { start: a, end: b } = parseGameTitle(title);
+    return { title, start: (a && codeOf.get(a)) ?? null, end: (b && codeOf.get(b)) ?? null };
   };
   /** The country of every map shape the browser actually renders (computed visibility). */
   const drawn = () => page.evaluate(() => {
@@ -466,6 +789,15 @@ async function playConnect(browser, origin, root, log) {
     await page.click('#give-up');
     const nextShortest = findChain(LAND_BORDERS, next.start, next.end) ?? [];
     checks.push({ name: `Result screen after giving up (${next.title})`, ...judgeGiveUpResult(await result(), { shortest: names(nextShortest) }) });
+
+    // 5 + 6: the region chooser, and the last region remembered.
+    await regionFlow(page, origin, { readGame, type, playAgain, log, checks, errors });
+
+    // 7: the region on show.
+    await regionShownFlow(page, origin, { readGame, type, log, checks });
+
+    // 8: every region, game by game.
+    await everyRegionFlow(page, origin, { readGame, playAgain, log, checks, gamesPerRegion });
   } catch (err) {
     checks.push({ name: 'Playing the game', ok: false, detail: /** @type {Error} */ (err).message.split('\n')[0] });
   } finally {
@@ -474,15 +806,282 @@ async function playConnect(browser, origin, root, log) {
   return { checks, errors };
 }
 
+/**
+ * Click a region pill as a player does. The active one saves without
+ * reloading; any other loads the page in its region.
+ *
+ * @param {import('playwright-core').Page} page
+ * @param {string} label the pill's text
+ */
+async function clickRegionPill(page, label) {
+  const pill = `#connect-region-pills .pill:text-is("${label}")`;
+  if (await page.locator(pill).evaluate((b) => b.classList.contains('active'))) await page.click(pill);
+  else await Promise.all([page.waitForNavigation({ timeout: READY_TIMEOUT_MS }), page.click(pill)]);
+}
+
+/** The region the browser check picks, and the one a link asks for while it is saved. */
+const REGION = 'Europe';
+const REGION_SLUG = 'europe';
+const OTHER_REGION = 'Asia';
+const REGION_STORAGE_KEY = 'gridgame.connect.lastRegion';
+
+/**
+ * Checks 5 and 6, the region chooser and the remembered region, in the tab
+ * the other checks used (its localStorage carries the saved region between
+ * loads, as a player's browser does).
+ *
+ * @param {import('playwright-core').Page} page
+ * @param {string} origin
+ * @param {{
+ *   readGame: () => Promise<{ title: string, start: string | null, end: string | null }>,
+ *   type: (code: string) => Promise<void>,
+ *   playAgain: (id: string) => Promise<void>,
+ *   log: (line: string) => void,
+ *   checks: ConnectResults['checks'],
+ *   errors: string[],
+ * }} h
+ */
+async function regionFlow(page, origin, { readGame, type, playAgain, log, checks, errors }) {
+  const en = JSON.parse(readFileSync(join(ROOT, 'i18n', 'en.json'), 'utf8'));
+  const pl = JSON.parse(readFileSync(join(ROOT, 'i18n', 'pl.json'), 'utf8'));
+  const { pool } = countryNames(ROOT);
+  const codes = pool.map((/** @type {{ code: string }} */ c) => c.code);
+  // Every region with a pill: all but Oceania, which has no puzzle.
+  const regions = ['World', 'Europe', 'Asia', 'Africa', 'North America', 'South America'];
+  const slugOf = (/** @type {string} */ r) => r.toLowerCase().replace(/ /g, '-');
+  const labelIn = (/** @type {any} */ dict, /** @type {string} */ r) => (r === 'World' ? dict.connect.regions.world : dict.variant[slugOf(r)]);
+  /** @type {Map<string, Set<string>>} */
+  const pairsOf = new Map();
+  /** @type {IsRegionPuzzle} */
+  const isValid = (region, s, e) => {
+    if (!pairsOf.has(region)) {
+      const within = region === 'World' ? null : regionCodes(pool, region);
+      pairsOf.set(region, new Set(puzzlePairs(LAND_BORDERS, codes, undefined, within).map((p) => `${p.start}>${p.end}`)));
+    }
+    return /** @type {Set<string>} */ (pairsOf.get(region)).has(`${s}>${e}`);
+  };
+
+  const pillTexts = (/** @type {import('playwright-core').Page} */ p, /** @type {string} */ sel) =>
+    p.$$eval(`#connect-region-pills ${sel}`, (bs) => bs.map((b) => (b.textContent || '').trim()));
+  const here = () => { const u = new URL(page.url()); return u.pathname + u.search; };
+  /** @returns {Promise<RegionGame>} the game on screen now */
+  const current = async (/** @type {string} */ name) => {
+    const g = await readGame();
+    const seen = { url: here(), start: g.start, end: g.end, active: await pillTexts(page, '.pill.active') };
+    log(`    ${name}: ${g.title} (${seen.url}, active ${listOf(seen.active)})`);
+    return seen;
+  };
+  const open = async (/** @type {string} */ path, /** @type {string} */ name) => {
+    await page.goto(`${origin}${path}`, { timeout: READY_TIMEOUT_MS });
+    return current(name);
+  };
+  const pick = (/** @type {string} */ label) => clickRegionPill(page, label);
+
+  // ---- 5. The chooser ----
+  log(`• Region chooser: first load, ?region=oceania, then ${REGION}…`);
+  // A fresh device: nothing saved (the earlier checks never picked a region).
+  await page.evaluate((k) => localStorage.removeItem(k), REGION_STORAGE_KEY);
+  await page.goto(`${origin}/connect/`, { timeout: READY_TIMEOUT_MS });
+  await readGame();
+  const first = { labels: await pillTexts(page, '.pill'), active: await pillTexts(page, '.pill.active'), visible: await page.isVisible('#connect-region') };
+  const oceania = { ...(await open('/connect/?region=oceania', '?region=oceania')), labels: await pillTexts(page, '.pill') };
+  /** @type {RegionGame[]} */
+  const games = [];
+  await pick(REGION); // the page reloads at ?region=europe
+  games.push(await current(`${REGION} game 1`));
+  await playAgain('play-again-inline'); // from the game's dock
+  games.push(await current(`${REGION} game 2`));
+  await type(OFF_ROUTE_GUESS); // a guess hides the chooser
+  const visibleAfterGuess = await page.isVisible('#connect-region');
+  await page.click('#give-up');
+  await page.waitForSelector('#result:not([hidden])', { timeout: 5_000 });
+  await playAgain('play-again'); // from the result
+  games.push(await current(`${REGION} game 3`));
+
+  // The same page in Polish.
+  const plContext = await page.context().browser()?.newContext({ locale: 'pl-PL', reducedMotion: 'reduce', serviceWorkers: 'block' });
+  if (!plContext) throw new Error('could not open a second browser context for the Polish check');
+  /** @type {{ labels: string[], active: string[] }} */
+  let polish;
+  try {
+    await plContext.addInitScript(() => { try { localStorage.setItem('gridgame.lang', 'pl'); } catch { /* ignore */ } });
+    const plPage = await plContext.newPage();
+    plPage.on('pageerror', (e) => errors.push(`page error (Polish page): ${e.message}`));
+    plPage.on('console', (m) => { if (m.type() === 'error') errors.push(`console error (Polish page): ${m.text()}`); });
+    await plPage.goto(`${origin}/connect/?region=${REGION_SLUG}`, { timeout: READY_TIMEOUT_MS });
+    await plPage.waitForFunction(() => (document.getElementById('connect-title')?.textContent || '').includes('→'), null, { timeout: READY_TIMEOUT_MS });
+    polish = { labels: await pillTexts(plPage, '.pill'), active: await pillTexts(plPage, '.pill.active') };
+  } finally {
+    await plContext.close().catch(() => {});
+  }
+  checks.push({
+    name: 'Region chooser',
+    ...judgeRegionChoice({ first, oceania, games, visibleAfterGuess, polish }, {
+      region: REGION, slug: REGION_SLUG, en: regions.map((r) => labelIn(en, r)), pl: regions.map((r) => labelIn(pl, r)), isValid,
+    }),
+  });
+
+  // ---- 6. The last region, remembered ----
+  // Europe was picked above (saved), and nothing since has changed that.
+  log(`• Last region remembered: ${REGION} saved…`);
+  const remembered = await open('/connect/', `saved ${REGION}, bare /connect/`);
+  await playAgain('play-again-inline');
+  const playAgainGame = await current('its Play again');
+  const urlWins = await open(`/connect/?region=${slugOf(OTHER_REGION)}`, `?region=${slugOf(OTHER_REGION)}`);
+  const stillSaved = await open('/connect/', 'bare /connect/ again');
+  await pick(labelIn(en, 'World'));
+  const worldPicked = await open('/connect/', 'World picked, bare /connect/');
+  await page.evaluate((k) => localStorage.setItem(k, 'atlantis'), REGION_STORAGE_KEY);
+  const invalidSaved = await open('/connect/', 'invalid saved value, bare /connect/');
+  checks.push({
+    name: 'Last region remembered',
+    ...judgeRegionMemory({ remembered, playAgain: playAgainGame, urlWins, stillSaved, worldPicked, invalidSaved }, {
+      saved: REGION, other: OTHER_REGION, label: (r) => labelIn(en, r), isValid,
+    }),
+  });
+}
+
+/**
+ * Check 7: the region stays on show in the game title, the tab title and the
+ * result, follows a language switch mid-round, and never shows in World.
+ *
+ * @param {import('playwright-core').Page} page
+ * @param {string} origin
+ * @param {{
+ *   readGame: () => Promise<{ title: string, start: string | null, end: string | null }>,
+ *   type: (code: string) => Promise<void>,
+ *   log: (line: string) => void,
+ *   checks: ConnectResults['checks'],
+ * }} h
+ */
+async function regionShownFlow(page, origin, { readGame, type, log, checks }) {
+  const en = JSON.parse(readFileSync(join(ROOT, 'i18n', 'en.json'), 'utf8'));
+  const pl = JSON.parse(readFileSync(join(ROOT, 'i18n', 'pl.json'), 'utf8'));
+  /** @returns {ShownLang} */
+  const lang = (/** @type {any} */ dict) => ({
+    region: dict.variant[REGION_SLUG],
+    app: dict.connect.title,
+    result: dict.connect.resultRegion.replace('{name}', dict.variant[REGION_SLUG]),
+  });
+  const want = { en: lang(en), pl: lang(pl) };
+
+  /** @returns {Promise<TitlesSeen>} */
+  const titles = async () => ({ title: (await page.textContent('#connect-title') || '').trim(), tab: await page.title() });
+  /** @returns {Promise<ResultTitlesSeen>} */
+  const resultTitles = async () => ({
+    ...(await titles()),
+    region: (await page.textContent('#connect-result-region') || '').trim(),
+    regionVisible: await page.isVisible('#connect-result-region'),
+  });
+  /** Flip the language with the page's own toggle and wait for the game title to follow. */
+  const switchTo = async (/** @type {ShownLang} */ to) => {
+    await page.click('#lang-toggle');
+    await page.waitForFunction((prefix) => (document.getElementById('connect-title')?.textContent || '').startsWith(prefix), `${to.region} · `, { timeout: 5_000 })
+      .catch(() => { /* judged below: the title is read as it is */ });
+    await page.waitForTimeout(200);
+  };
+  const giveUp = async () => {
+    await page.click('#give-up');
+    await page.waitForSelector('#result:not([hidden])', { timeout: 5_000 });
+  };
+
+  log(`• Region on show: a ${REGION} round, switched to Polish and back, then a World round…`);
+  await page.goto(`${origin}/connect/?region=${REGION_SLUG}`, { timeout: READY_TIMEOUT_MS });
+  await readGame();
+  await type(OFF_ROUTE_GUESS); // the chooser is gone now
+  const playing = await titles();
+  await switchTo(want.pl);
+  const polishPlaying = await titles();
+  await giveUp();
+  const polishResult = await resultTitles();
+  await switchTo(want.en);
+  const englishResult = await resultTitles();
+
+  await page.goto(`${origin}/connect/?region=world`, { timeout: READY_TIMEOUT_MS });
+  await readGame();
+  const world = await titles();
+  await giveUp();
+  const worldResult = await resultTitles();
+  for (const [name, got] of /** @type {const} */ ([['during the round', playing], ['in Polish', polishPlaying], ['Polish result', polishResult], ['English result', englishResult], ['World', world], ['World result', worldResult]])) {
+    log(`    ${name}: "${got.title}" / tab "${got.tab}"${'region' in got ? ` / line "${got.regionVisible ? got.region : '(hidden)'}"` : ''}`);
+  }
+  checks.push({ name: 'Region on show', ...judgeRegionShown({ playing, polishPlaying, polishResult, englishResult, world, worldResult }, want) });
+}
+
+/**
+ * Check 8: every region the chooser shows, `gamesPerRegion` games each. One
+ * check (one report line) per region.
+ *
+ * @param {import('playwright-core').Page} page
+ * @param {string} origin
+ * @param {{
+ *   readGame: () => Promise<{ title: string, start: string | null, end: string | null }>,
+ *   playAgain: (id: string) => Promise<void>,
+ *   log: (line: string) => void,
+ *   checks: ConnectResults['checks'],
+ *   gamesPerRegion: number,
+ * }} h
+ */
+async function everyRegionFlow(page, origin, { readGame, playAgain, log, checks, gamesPerRegion }) {
+  const en = JSON.parse(readFileSync(join(ROOT, 'i18n', 'en.json'), 'utf8'));
+  const { pool, nameOf, codeOf } = countryNames(ROOT);
+  const continentOf = new Map(pool.map((/** @type {{ code: string, continent: string }} */ c) => [c.code, c.continent]));
+  const slugOf = (/** @type {string} */ r) => r.toLowerCase().replace(/ /g, '-');
+  const labelOf = (/** @type {string} */ r) => (r === 'World' ? en.connect.regions.world : en.variant[slugOf(r)]);
+  const regionOfLabel = new Map(['World', 'Europe', 'Asia', 'Africa', 'North America', 'South America', 'Oceania'].map((r) => [labelOf(r), r]));
+
+  await page.goto(`${origin}/connect/`, { timeout: READY_TIMEOUT_MS });
+  await readGame();
+  const labels = await page.$$eval('#connect-region-pills .pill', (bs) => bs.map((b) => (b.textContent || '').trim()));
+  log(`• Every region, ${gamesPerRegion} game(s) each: ${labels.join(', ')}…`);
+  for (const pillLabel of labels) {
+    const region = regionOfLabel.get(pillLabel);
+    if (!region) {
+      checks.push({ name: `Region "${pillLabel}"`, ok: false, detail: 'the chooser shows a pill that is not a region' });
+      continue;
+    }
+    /** @type {RegionGamePlayed[]} */
+    const games = [];
+    try {
+      await page.goto(`${origin}/connect/`, { timeout: READY_TIMEOUT_MS });
+      await readGame();
+      await clickRegionPill(page, pillLabel);
+      for (let i = 0; i < gamesPerRegion; i++) {
+        if (i > 0) await playAgain('play-again');
+        const g = await readGame();
+        await page.click('#give-up');
+        await page.waitForSelector('#result:not([hidden])', { timeout: 5_000 });
+        const routeNames = await page.$$eval('#connect-route li', (lis) => lis.map((li) => /** @type {HTMLElement} */ (li).dataset.name || ''));
+        const route = routeNames.map((n) => codeOf.get(n) ?? null);
+        games.push({ title: g.title, titleRegion: parseGameTitle(g.title).region, start: g.start, end: g.end, route });
+        log(`    ${region} game ${i + 1}: ${g.title}; shortest route ${routeNames.join(' › ')}`);
+      }
+    } catch (err) {
+      checks.push({ name: `Region ${region}`, ok: false, detail: `stopped after ${games.length} game(s): ${/** @type {Error} */ (err).message.split('\n')[0]}` });
+      continue;
+    }
+    checks.push({
+      name: `Region ${region}`,
+      ...judgeRegionGames(region, games, {
+        label: region === 'World' ? null : labelOf(region),
+        minGames: gamesPerRegion,
+        graph: LAND_BORDERS,
+        continentOf: (c) => continentOf.get(c),
+        nameOf: (c) => nameOf.get(c) ?? c,
+      }),
+    });
+  }
+}
+
 // =============================================================================
 // Orchestration
 // =============================================================================
 
 /**
- * @param {{ root?: string, browserPath?: string | null, log?: (line: string) => void }} [opts]
+ * @param {{ root?: string, browserPath?: string | null, gamesPerRegion?: number, log?: (line: string) => void }} [opts]
  * @returns {Promise<ConnectResults>}
  */
-export async function runVerifyConnect({ root = ROOT, browserPath = null, log = (l) => console.log(l) } = {}) {
+export async function runVerifyConnect({ root = ROOT, browserPath = null, gamesPerRegion = GAMES_PER_REGION, log = (l) => console.log(l) } = {}) {
   /** @type {ConnectResults} */
   const r = { setupError: null, browser: null, server: null, checks: [], errors: [], stopped: null };
 
@@ -521,7 +1120,7 @@ export async function runVerifyConnect({ root = ROOT, browserPath = null, log = 
       r.server = { ok: false, detail: /** @type {Error} */ (err).message.split('\n')[0] };
     }
     if (server && r.server.ok) {
-      const played = await playConnect(browser, new URL(server.url).origin, root, log);
+      const played = await playConnect(browser, new URL(server.url).origin, root, log, gamesPerRegion);
       r.checks = played.checks;
       r.errors = played.errors;
     }
@@ -544,7 +1143,7 @@ async function main() {
     process.exitCode = 2;
     return;
   }
-  const results = await runVerifyConnect({ browserPath: args.browserPath });
+  const results = await runVerifyConnect({ browserPath: args.browserPath, gamesPerRegion: args.gamesPerRegion });
   const { exitCode, text } = formatReport(results);
   console.log(text);
   process.exitCode = exitCode;

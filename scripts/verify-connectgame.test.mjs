@@ -13,6 +13,11 @@ import {
   judgeGuessAppears,
   judgeWinResult,
   judgeGiveUpResult,
+  judgeRegionChoice,
+  judgeRegionMemory,
+  judgeRegionShown,
+  parseGameTitle,
+  judgeRegionGames,
   formatReport,
 } from './verify-connectgame.mjs';
 
@@ -26,12 +31,21 @@ test('package.json wires `npm run verify:connectgame` to this script', () => {
 });
 
 test('parseArgs: no options needed; --browser <path> / env override; unknown flags rejected', () => {
-  assert.deepEqual(parseArgs([], {}), { browserPath: null });
-  assert.deepEqual(parseArgs(['--browser', '/x/chrome'], {}), { browserPath: '/x/chrome' });
-  assert.deepEqual(parseArgs(['--browser=/y/chrome'], {}), { browserPath: '/y/chrome' });
-  assert.deepEqual(parseArgs([], { VERIFY_CONNECTGAME_BROWSER: '/env/chrome' }), { browserPath: '/env/chrome' });
+  assert.deepEqual(parseArgs([], {}), { browserPath: null, gamesPerRegion: 3 });
+  assert.deepEqual(parseArgs(['--browser', '/x/chrome'], {}), { browserPath: '/x/chrome', gamesPerRegion: 3 });
+  assert.deepEqual(parseArgs(['--browser=/y/chrome'], {}), { browserPath: '/y/chrome', gamesPerRegion: 3 });
+  assert.deepEqual(parseArgs([], { VERIFY_CONNECTGAME_BROWSER: '/env/chrome' }), { browserPath: '/env/chrome', gamesPerRegion: 3 });
   assert.throws(() => parseArgs(['--browser'], {}), /--browser needs a path/);
   assert.throws(() => parseArgs(['--nope'], {}), /Unknown option: --nope/);
+});
+
+test('parseArgs: --games-per-region <n> plays more (or fewer) games in every region', () => {
+  assert.deepEqual(parseArgs(['--games-per-region', '10'], {}), { browserPath: null, gamesPerRegion: 10 });
+  assert.deepEqual(parseArgs(['--games-per-region=1', '--browser', '/x'], {}), { browserPath: '/x', gamesPerRegion: 1 });
+  for (const bad of ['0', '-2', '2.5', 'many', '', '51']) {
+    assert.throws(() => parseArgs(['--games-per-region', bad], {}), /--games-per-region needs a whole number from 1 to 50/, bad);
+  }
+  assert.throws(() => parseArgs(['--games-per-region'], {}), /--games-per-region needs a whole number from 1 to 50/);
 });
 
 // ---- finding a browser with no path from the user -----------------------------------
@@ -227,4 +241,250 @@ test('formatReport: could not run (no browser) → exit 2 with what to do', () =
   assert.equal(exitCode, 2);
   assert.match(text, /could not run/);
   assert.match(text, /No Chromium-based browser/);
+});
+
+// ---- region chooser -------------------------------------------------------------
+
+const EN_REGIONS = ['World', 'Europe', 'Asia', 'Africa', 'North America', 'South America'];
+const PL_REGIONS = ['Świat', 'Europa', 'Azja', 'Afryka', 'Ameryka Północna', 'Ameryka Południowa'];
+const LABEL = Object.fromEntries(EN_REGIONS.map((r) => [r, r]));
+const PAIRS = {
+  World: new Set(['pt>cn', 'za>eg', 'pt>pl', 'my>cn']),
+  Europe: new Set(['pt>pl', 'pl>pt', 'fr>pl', 'de>it']),
+  Asia: new Set(['my>cn', 'in>vn']),
+};
+const inRegion = (/** @type {string} */ region, /** @type {string} */ s, /** @type {string} */ e) =>
+  !!(/** @type {any} */ (PAIRS)[region]?.has(`${s}>${e}`));
+const regionWant = { region: 'Europe', slug: 'europe', en: EN_REGIONS, pl: PL_REGIONS, isValid: inRegion };
+
+/** What a correct page shows: World on first load, no Oceania anywhere, three Europe games, Polish labels. */
+function goodRegionSeen() {
+  return {
+    first: { labels: EN_REGIONS, active: ['World'], visible: true },
+    oceania: { url: '/connect/?region=oceania', labels: EN_REGIONS, active: ['World'], start: 'pt', end: 'cn' },
+    games: [
+      { url: '/connect/?region=europe', start: 'pt', end: 'pl', active: ['Europe'] },
+      { url: '/connect/?region=europe', start: 'fr', end: 'pl', active: ['Europe'] },
+      { url: '/connect/?region=europe', start: 'de', end: 'it', active: ['Europe'] },
+    ],
+    visibleAfterGuess: false,
+    polish: { labels: PL_REGIONS, active: ['Europa'] },
+  };
+}
+
+test('judgeRegionChoice: World by default, no Oceania pill, ?region=oceania plays World, Europe kept through Play again, Polish', () => {
+  const v = judgeRegionChoice(goodRegionSeen(), regionWant);
+  assert.equal(v.ok, true, v.detail);
+  assert.match(v.detail, /pt → pl/);
+  assert.match(v.detail, /no Oceania/);
+});
+
+test('judgeRegionChoice: each way the region chooser can be wrong is reported', () => {
+  /** @type {Array<[(s: ReturnType<typeof goodRegionSeen>) => void, RegExp]>} */
+  const cases = [
+    [(s) => { s.first.labels = [...EN_REGIONS, 'Oceania']; }, /pills read .*Oceania/],
+    [(s) => { s.first.active = []; }, /World is not chosen/],
+    [(s) => { s.first.visible = false; }, /not shown before the first guess/],
+    [(s) => { s.oceania.labels = [...EN_REGIONS, 'Oceania']; }, /\?region=oceania: pills read/],
+    [(s) => { s.oceania.active = ['Oceania']; }, /\?region=oceania: active pill Oceania, expected World/],
+    [(s) => { s.oceania.start = null; s.oceania.end = null; }, /\?region=oceania: null → null is not a World puzzle/],
+    [(s) => { s.games[1].url = '/connect/'; }, /game 2: url \/connect\/ lost the region/],
+    [(s) => { s.games[2].start = 'es'; s.games[2].end = 'cn'; }, /game 3: es → cn is not a Europe puzzle/],
+    [(s) => { s.games[0].active = ['World']; }, /game 1: active pill World/],
+    [(s) => { s.games = s.games.slice(0, 1); }, /only 1 game/],
+    [(s) => { s.visibleAfterGuess = true; }, /still shown after a guess/],
+    [(s) => { s.polish.labels = EN_REGIONS; }, /Polish pills read/],
+    [(s) => { s.polish.active = ['Świat']; }, /Polish page: active pill/],
+  ];
+  for (const [spoil, why] of cases) {
+    const seen = goodRegionSeen();
+    spoil(seen);
+    const v = judgeRegionChoice(seen, regionWant);
+    assert.equal(v.ok, false, String(why));
+    assert.match(v.detail, why);
+  }
+});
+
+// ---- last region remembered -------------------------------------------------------
+
+const memoryWant = { saved: 'Europe', other: 'Asia', label: (/** @type {string} */ r) => LABEL[r], isValid: inRegion };
+
+/** What a correct page shows after the player picked Europe. */
+function goodMemorySeen() {
+  return {
+    remembered: { url: '/connect/', active: ['Europe'], start: 'pt', end: 'pl' },
+    playAgain: { url: '/connect/?region=europe', active: ['Europe'], start: 'fr', end: 'pl' },
+    urlWins: { url: '/connect/?region=asia', active: ['Asia'], start: 'my', end: 'cn' },
+    stillSaved: { url: '/connect/', active: ['Europe'], start: 'de', end: 'it' },
+    worldPicked: { url: '/connect/', active: ['World'], start: 'za', end: 'eg' },
+    invalidSaved: { url: '/connect/', active: ['World'], start: 'pt', end: 'cn' },
+  };
+}
+
+test('judgeRegionMemory: the bare page plays the picked region, the address wins, World when nothing valid is saved', () => {
+  const v = judgeRegionMemory(goodMemorySeen(), memoryWant);
+  assert.equal(v.ok, true, v.detail);
+  assert.match(v.detail, /Europe/);
+});
+
+test('judgeRegionMemory: each way the memory can be wrong is reported', () => {
+  /** @type {Array<[(s: ReturnType<typeof goodMemorySeen>) => void, RegExp]>} */
+  const cases = [
+    [(s) => { s.remembered.active = ['World']; }, /saved Europe, bare \/connect\/: active pill World, expected Europe/],
+    [(s) => { s.remembered.start = 'pt'; s.remembered.end = 'cn'; }, /saved Europe, bare \/connect\/: pt → cn is not a Europe puzzle/],
+    [(s) => { s.playAgain.url = '/connect/'; }, /Play again: url \/connect\/ lost the region/],
+    [(s) => { s.urlWins.active = ['Europe']; }, /\?region=asia with Europe saved: active pill Europe, expected Asia/],
+    [(s) => { s.stillSaved.active = ['Asia']; }, /after the \?region=asia link: active pill Asia, expected Europe/],
+    [(s) => { s.worldPicked.active = ['Europe']; }, /World picked: active pill Europe, expected World/],
+    [(s) => { s.invalidSaved.active = ['Europe']; }, /invalid saved value: active pill Europe, expected World/],
+    [(s) => { s.invalidSaved.start = null; }, /invalid saved value: null → cn is not a World puzzle/],
+  ];
+  for (const [spoil, why] of cases) {
+    const seen = goodMemorySeen();
+    spoil(seen);
+    const v = judgeRegionMemory(seen, memoryWant);
+    assert.equal(v.ok, false, String(why));
+    assert.match(v.detail, why);
+  }
+});
+
+// ---- the region on show ----------------------------------------------------------
+
+test('parseGameTitle: the pair, and the region when the title leads with one', () => {
+  assert.deepEqual(parseGameTitle('Portugal → Poland'), { region: null, start: 'Portugal', end: 'Poland' });
+  assert.deepEqual(parseGameTitle('Europe · Portugal → Poland'), { region: 'Europe', start: 'Portugal', end: 'Poland' });
+  assert.deepEqual(parseGameTitle('Ameryka Północna · Kanada → Panama'), { region: 'Ameryka Północna', start: 'Kanada', end: 'Panama' });
+  assert.deepEqual(parseGameTitle(''), { region: null, start: null, end: null });
+});
+
+const SHOWN_WANT = {
+  en: { region: 'Europe', app: 'Yet Another Quiz: Connect the Countries', result: 'Region: Europe' },
+  pl: { region: 'Europa', app: 'Yet Another Quiz: Połącz kraje', result: 'Region: Europa' },
+};
+
+/** A correct page: a Europe round in English, switched to Polish mid-round, given up, switched back; then a World round. */
+function goodShownSeen() {
+  return {
+    playing: { title: 'Europe · Portugal → Poland', tab: 'Europe · Yet Another Quiz: Connect the Countries' },
+    polishPlaying: { title: 'Europa · Portugalia → Polska', tab: 'Europa · Yet Another Quiz: Połącz kraje' },
+    polishResult: { title: 'Europa · Portugalia → Polska', tab: 'Europa · Yet Another Quiz: Połącz kraje', region: 'Region: Europa', regionVisible: true },
+    englishResult: { title: 'Europe · Portugal → Poland', tab: 'Europe · Yet Another Quiz: Connect the Countries', region: 'Region: Europe', regionVisible: true },
+    world: { title: 'Spain → China', tab: 'Yet Another Quiz: Connect the Countries' },
+    worldResult: { title: 'Spain → China', tab: 'Yet Another Quiz: Connect the Countries', region: '', regionVisible: false },
+  };
+}
+
+test('judgeRegionShown: the region in the title, the tab and the result, in both languages; nothing for World', () => {
+  const v = judgeRegionShown(goodShownSeen(), SHOWN_WANT);
+  assert.equal(v.ok, true, v.detail);
+  assert.match(v.detail, /Europe · Portugal → Poland/);
+  assert.match(v.detail, /Europa/);
+});
+
+test('judgeRegionShown: each way the region can go missing or stale is reported', () => {
+  /** @type {Array<[(s: ReturnType<typeof goodShownSeen>) => void, RegExp]>} */
+  const cases = [
+    [(s) => { s.playing.title = 'Portugal → Poland'; }, /during the round: title "Portugal → Poland", expected "Europe · <start> → <end>"/],
+    [(s) => { s.playing.tab = 'Yet Another Quiz: Connect the Countries'; }, /during the round: tab title "Yet Another Quiz: Connect the Countries", expected "Europe · Yet Another Quiz: Connect the Countries"/],
+    [(s) => { s.polishPlaying.title = 'Europe · Portugalia → Polska'; }, /after switching to Polish: title "Europe · Portugalia → Polska", expected "Europa · <start> → <end>"/],
+    [(s) => { s.polishPlaying.tab = 'Yet Another Quiz: Połącz kraje'; }, /after switching to Polish: tab title/],
+    [(s) => { s.polishResult.regionVisible = false; }, /Polish result: region line hidden, expected "Region: Europa"/],
+    [(s) => { s.polishResult.region = 'Region: Europe'; }, /Polish result: region line "Region: Europe", expected "Region: Europa"/],
+    [(s) => { s.englishResult.region = 'Region: Europa'; }, /English result: region line "Region: Europa", expected "Region: Europe"/],
+    [(s) => { s.englishResult.title = 'Europa · Portugal → Poland'; }, /English result: title/],
+    [(s) => { s.world.title = 'World · Spain → China'; }, /World game: title "World · Spain → China" carries a region/],
+    [(s) => { s.world.tab = 'World · Yet Another Quiz: Connect the Countries'; }, /World game: tab title "World · Yet Another Quiz: Connect the Countries", expected "Yet Another Quiz: Connect the Countries"/],
+    [(s) => { s.worldResult.regionVisible = true; s.worldResult.region = 'Region: World'; }, /World result: shows a region line "Region: World"/],
+  ];
+  for (const [spoil, why] of cases) {
+    const seen = goodShownSeen();
+    spoil(seen);
+    const v = judgeRegionShown(seen, SHOWN_WANT);
+    assert.equal(v.ok, false, String(why));
+    assert.match(v.detail, why);
+  }
+});
+
+// ---- every region, game by game ----------------------------------------------------
+
+// A small map:   ad
+//               /  \
+//   pt - es ------ fr - de - pl
+//         \
+//          ma - dz        (ma, dz in Africa)
+const MINI = {
+  pt: ['es'], es: ['pt', 'fr', 'ma', 'ad'], ad: ['es', 'fr'], fr: ['es', 'ad', 'de'],
+  de: ['fr', 'pl'], pl: ['de'], ma: ['es', 'dz'], dz: ['ma'],
+};
+const CONTINENT = { pt: 'Europe', es: 'Europe', ad: 'Europe', fr: 'Europe', de: 'Europe', pl: 'Europe', ma: 'Africa', dz: 'Africa' };
+const NAME = { pt: 'Portugal', es: 'Spain', ad: 'Andorra', fr: 'France', de: 'Germany', pl: 'Poland', ma: 'Morocco', dz: 'Algeria' };
+const miniWant = (/** @type {string | null} */ label, minGames = 2) => ({
+  label,
+  minGames,
+  graph: MINI,
+  continentOf: (/** @type {string} */ c) => /** @type {any} */ (CONTINENT)[c],
+  nameOf: (/** @type {string} */ c) => /** @type {any} */ (NAME)[c] ?? c,
+});
+/** @returns {{ title: string, titleRegion: string | null, start: string | null, end: string | null, route: Array<string | null> }} */
+const game = (/** @type {string | null} */ region, /** @type {string[]} */ route) => ({
+  title: `${region ? `${region} · ` : ''}${NAME[/** @type {keyof typeof NAME} */ (route[0])]} → ${NAME[/** @type {keyof typeof NAME} */ (route[route.length - 1])]}`,
+  titleRegion: region,
+  start: route[0],
+  end: route[route.length - 1],
+  route,
+});
+
+test('judgeRegionGames: every start, end and route country in the region, on a real shortest land route', () => {
+  const v = judgeRegionGames('Europe', [game('Europe', ['pt', 'es', 'fr', 'de', 'pl']), game('Europe', ['pt', 'es', 'fr'])], miniWant('Europe'));
+  assert.equal(v.ok, true, v.detail);
+  assert.match(v.detail, /2 games/);
+  assert.match(v.detail, /every start, end and shortest-route country in Europe/);
+  assert.match(v.detail, /Portugal → Poland \(5\)/);
+});
+
+test('judgeRegionGames: World has no region to stay in, just real shortest land routes and no region in the title', () => {
+  const v = judgeRegionGames('World', [game(null, ['pt', 'es', 'ma', 'dz']), game(null, ['pl', 'de', 'fr', 'es', 'ma'])], miniWant(null));
+  assert.equal(v.ok, true, v.detail);
+  assert.match(v.detail, /all joined by land/);
+  assert.equal(judgeRegionGames('World', [game('World', ['pt', 'es', 'ma']), game(null, ['pt', 'es', 'fr'])], miniWant(null)).ok, false);
+});
+
+test('judgeRegionGames: a country outside the region is named, with its role and its continent', () => {
+  const cases = /** @type {Array<[string[], RegExp]>} */ ([
+    [['pt', 'es', 'ma', 'dz'], /game 1 \(Portugal → Algeria\): end Algeria \(dz\) is in Africa, not Europe/],
+    [['pt', 'es', 'ma', 'dz'], /game 1 \(Portugal → Algeria\): Morocco \(ma\) on the shortest route is in Africa, not Europe/],
+    [['ma', 'es', 'fr'], /game 1 \(Morocco → France\): start Morocco \(ma\) is in Africa, not Europe/],
+  ]);
+  for (const [route, why] of cases) {
+    const v = judgeRegionGames('Europe', [game('Europe', route), game('Europe', ['pt', 'es', 'fr'])], miniWant('Europe'));
+    assert.equal(v.ok, false, String(why));
+    assert.match(v.detail, why);
+  }
+});
+
+test('judgeRegionGames: each other way a game can be wrong is reported', () => {
+  const ok = game('Europe', ['pt', 'es', 'fr']);
+  /** @type {Array<[ReturnType<typeof game>, RegExp]>} */
+  const cases = [
+    [{ ...game('Europe', ['pt', 'es', 'fr', 'de', 'pl']), titleRegion: null }, /game 1 \(Portugal → Poland\): the title does not name Europe/],
+    [{ ...game('Europe', ['pt', 'es', 'fr', 'de', 'pl']), titleRegion: 'Asia' }, /the title names Asia, not Europe/],
+    [game('Europe', ['pt', 'es', 'ad', 'fr', 'de', 'pl']), /the route has 6 countries, the shortest has 5/],
+    [game('Europe', ['pt', 'fr', 'de', 'pl']), /Portugal and France do not share a land border/],
+    [{ ...game('Europe', ['pt', 'es', 'fr']), end: 'de' }, /the route ends at France, not Germany/],
+    [{ ...game('Europe', ['pt', 'es', 'fr']), start: 'es' }, /the route starts at Portugal, not Spain/],
+    [{ ...game('Europe', ['pt', 'es', 'fr']), start: null }, /could not read the countries in "Europe · Portugal → France"/],
+    [{ ...game('Europe', ['pt', 'es', 'fr']), route: ['pt', null, 'fr'] }, /could not read every flag of the shortest route/],
+    [{ ...game('Europe', ['pt', 'es', 'fr']), route: [] }, /no shortest route on the result screen/],
+  ];
+  for (const [bad, why] of cases) {
+    const v = judgeRegionGames('Europe', [bad, ok], miniWant('Europe'));
+    assert.equal(v.ok, false, String(why));
+    assert.match(v.detail, why);
+  }
+});
+
+test('judgeRegionGames: fewer games than asked for fails', () => {
+  const v = judgeRegionGames('Europe', [game('Europe', ['pt', 'es', 'fr'])], miniWant('Europe', 3));
+  assert.equal(v.ok, false);
+  assert.match(v.detail, /only 1 game\(s\) played, expected 3/);
 });
